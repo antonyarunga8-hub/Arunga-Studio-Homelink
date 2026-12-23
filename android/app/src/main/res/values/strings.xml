@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Home Link</string>
+    <string name="alerts_channel_name">Network alerts</string>
+    <string name="alerts_channel_description">Gateway offline, new devices, slow internet and diagnostics results from your Home Link households.</string>
+</resources>
