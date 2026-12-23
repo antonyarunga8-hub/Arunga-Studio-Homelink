@@ -1,24 +1,51 @@
-# Known limitations (v0.1.0)
+# Known limitations
 
-## Not built
-- Android and iOS apps (no Android toolchain; iOS needs macOS).
-- Household invitations, member and role management, ownership transfer.
-- Remote command channel and on-demand diagnostics.
-- Notifications, preferences, quiet hours.
-- Administrative portal and platform roles.
-- Password recovery (needs an approved email provider).
-- Data export, account deletion, household deletion.
-- AI-assisted troubleshooting.
+Status as of the `phase-2/platform` branch. Labels follow the directive:
+VERIFIED, IMPLEMENTED NOT VERIFIED, BLOCKED, NOT STARTED.
 
-## Built but limited
-- **No physical gateway hardware tested.** OpenWrt and Linux adapters are verified only against fixture data.
-- **Firebase auth path unverified** — no project credentials were used.
-- **mTLS not used** — Render terminates TLS; HL1 signatures provide device authentication instead.
-- **Offline buffering** — the agent does not queue telemetry while the cloud is unreachable; gaps appear in history.
-- **Rate limiting** is in-memory per instance.
-- **Device retention** — devices not seen for a long time are never purged; audit TTL not applied.
-- **Latency** is TCP connect time, not ICMP RTT; throughput/speed tests not implemented.
-- **Connection type** is `unknown` for non-Wi-Fi devices (wired cannot be confirmed from ARP alone).
-- **Web** has component tests only — no browser E2E or automated accessibility audit yet.
-- **No lint configuration** (ESLint/Prettier) yet; type checking and `gofmt` are enforced.
-- **Not deployed**; CI has not run on GitHub yet.
+## Needs hardware, credentials or infrastructure (BLOCKED)
+
+| Limitation | Blocked on | Effect |
+|---|---|---|
+| No physical router tested | An OpenWrt router (or Linux LAN host) to install on | OpenWrt adapter, procd script, Wi-Fi station data and router-side gateway checks are verified against fixture files only. |
+| No email delivery | Approved email provider account | Verification and reset tokens work (tested with an in-memory outbox) but nobody receives the emails. Invitations work by sharing the link. |
+| No push notifications | Firebase Cloud Messaging / Apple Push credentials | Alerts are in-app; Android has an optional ~15-minute background check; iOS has no background alerts. |
+| Firebase sign-in unverified | Firebase project credentials | `AUTH_PROVIDER=firebase` path exists but has never run. |
+| Not deployed | Approval to deploy to Render / Atlas | No production URL; mobile release builds use `.invalid` placeholder URLs. |
+| iOS app not built | macOS with Xcode (or the macOS CI job on GitHub) | Code and tests written on Windows, never compiled here. |
+| No store submission | Developer accounts, signing keys, approved app IDs | `com.arungastudio.homelink` is a placeholder. |
+| AI troubleshooting | Approved provider and budget | Rule-based engine only; AI marked unavailable. |
+
+## Hosting limits (Render Free, Atlas M0)
+
+* The API sleeps when idle on Render Free: the first request after a pause is
+  slow; background jobs (offline sweep, command expiry) pause while asleep.
+  Gateway status is also computed from last-seen time on read, so it stays
+  correct, but "gateway offline" **notifications** can be late until the
+  service wakes (agents' heartbeats wake it every minute while any gateway is
+  online).
+* Rate limits are in memory, per instance.
+* Atlas M0 has no automated backups ([BACKUP_AND_RESTORE.md](BACKUP_AND_RESTORE.md)).
+* No MQTT broker: commands are delivered by polling every 30 s, so a command
+  takes up to ~30 s to start.
+
+## Product limits
+
+* **Latency** is TCP-connect time from the agent host, not ICMP round-trip;
+  no throughput or speed tests.
+* **Probe loss** is failed connection attempts, not packet loss.
+* **Connection type** is `unknown` on the Linux adapter (ARP cannot tell Wi-Fi
+  from Ethernet).
+* **Mobile apps** cover everyday use; network history charts, activity log,
+  notification preferences, household rename/transfer/deletion, leaving a
+  household, renaming gateways and the admin console are web-only.
+* **Deleted households** keep a shell record (name, revoked gateway metadata,
+  removed memberships) after their data is erased.
+* **No multi-factor authentication.**
+* **No age check** at sign-up.
+* **No ESLint/Prettier** configuration; type checking, `gofmt` and `go vet` are
+  enforced in CI instead.
+* **Web** has component tests and manual browser checks; no automated browser
+  E2E suite or automated accessibility audit.
+* **Agent updates** are manual; the app only shows "update available".
+* **Schema migrations**: none needed so far; no framework in place.

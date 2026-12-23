@@ -1,6 +1,6 @@
 # System architecture
 
-Describes what is implemented in v0.1.0. Planned components are marked **(planned)**.
+Describes what is implemented on the `phase-2/platform` branch.
 
 ## Components
 
@@ -8,15 +8,20 @@ Describes what is implemented in v0.1.0. Planned components are marked **(planne
 flowchart TB
   subgraph Clients
     WEB[Web app<br/>React · Vite · TS]
-    AND[Android app<br/>Kotlin · Compose<br/>(planned)]
-    IOS[iOS app<br/>Swift · SwiftUI<br/>(planned)]
+    AND[Android app<br/>Kotlin · Compose]
+    IOS[iOS app<br/>Swift · SwiftUI]
   end
   subgraph Cloud["Home Link API (Node.js · Express 5)"]
     AUTH[auth]
     HH[households + RBAC]
     GWU[gateways (user API)]
     GWA[gateway-api (machine API)]
-    TEL[telemetry ingest]
+    TEL[telemetry ingest + incidents]
+    CMD[commands]
+    NOT[notifications]
+    TRB[troubleshooting rules]
+    ADM[admin]
+    JOB[jobs: offline sweep · command expiry]
     AUD[audit]
   end
   DB[(MongoDB Atlas)]
@@ -28,19 +33,21 @@ flowchart TB
   end
 
   WEB -- HTTPS + Bearer JWT --> AUTH & HH & GWU
-  AND -. planned .-> HH
-  IOS -. planned .-> HH
+  AND -- HTTPS + Bearer JWT --> AUTH & HH
+  IOS -- HTTPS + Bearer JWT --> AUTH & HH
+  WEB --> CMD & NOT & ADM
   AUTH -. ID token verify .-> FB
   AG -- outbound HTTPS, Ed25519-signed --> GWA
-  GWA --> TEL
-  AUTH & HH & GWU & TEL & AUD --> DB
+  GWA --> TEL & CMD
+  TEL --> NOT
+  AUTH & HH & GWU & TEL & CMD & NOT & ADM & AUD --> DB
   AG -- read-only allowlisted --> RT
   RT --- DEV
 ```
 
 The gateway **never listens on a port** and the router's admin interface is never exposed. All gateway traffic is outbound HTTPS initiated by the agent.
 
-## The vertical slice
+## Core flow: pairing and telemetry
 
 ```mermaid
 sequenceDiagram
@@ -69,6 +76,29 @@ sequenceDiagram
   end
   U->>API: GET /households/:id/overview (every 30 s)
   API-->>U: gateways, latest telemetry, devices, explained health score
+```
+
+## Command flow
+
+```mermaid
+sequenceDiagram
+  actor U as Manager (web/mobile)
+  participant API
+  participant DB as MongoDB
+  participant G as Gateway agent
+  U->>API: POST /households/:h/gateways/:g/commands {type, params, confirm?} + Idempotency-Key
+  API->>API: membership, per-command permission, capability, params, confirm (428)
+  API->>DB: gatewayCommands(status=queued, expiresAt=+10 min), audit
+  API-->>U: 202 command
+  loop every 30 s
+    G->>API: POST /gateway-api/v1/commands/poll (signed)
+    API->>DB: queued → delivered
+    API-->>G: commands
+  end
+  G->>G: re-check allowlist, params, expiry; execute with timeout
+  G->>API: POST /commands/:id/result (signed)
+  API->>DB: succeeded / failed / rejected, audit, notification
+  U->>API: GET /households/:h/commands/:id (polling)
 ```
 
 ## Request pipeline (user API)

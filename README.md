@@ -2,7 +2,13 @@
 
 Secure home network monitoring, diagnostics and authorised gateway management — an ArungaStudio product.
 
-> **Status: first vertical slice (v0.1.0).** Authentication → household access → gateway pairing → signed telemetry → MongoDB → API → branded web dashboard works end to end and is covered by automated tests. Native Android and iOS apps, the remote command channel, invitations, notifications and the admin portal are **not built yet**. See [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) and the feature status table below. Nothing here has been deployed.
+> **Status: Phase 2 platform on branch `phase-2/platform` (not yet merged or deployed).**
+> Web, API and gateway agent cover accounts, five-role households with invitations,
+> gateway pairing and allowlisted commands, monitoring with incidents and alerts,
+> diagnostics, an admin console and privacy controls, all checked by automated
+> tests and a live end-to-end run. Native Android and iOS apps are written; see the
+> status table for what has actually been built. No physical router has been tested,
+> and email or push delivery is not available. Details: [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
 
 ## Repository layout
 
@@ -13,13 +19,15 @@ Secure home network monitoring, diagnostics and authorised gateway management �
 | `web` | React 18 + Vite + TypeScript + Tailwind CSS 3 web application |
 | `gateway` | Go gateway agent (OpenWrt, generic Linux, and clearly-labelled development adapters) |
 | `docs` | Engineering handbook |
-| `.github/workflows/ci.yml` | CI: type check, tests, builds, audits, Go vet/test/cross-compile |
-
-Android (`apps/android`) and iOS (`apps/ios`) are planned; see [docs/ROADMAP.md](docs/ROADMAP.md).
+| `android` | Native Android app (Kotlin, Jetpack Compose) |
+| `ios` | Native iOS app (Swift, SwiftUI; XcodeGen project) |
+| `scripts/e2e-journeys.mjs` | Live end-to-end journeys against a running API and the real agent |
+| `.github/workflows/ci.yml` | CI: type check, tests, builds, audits, Go vet/test/cross-compile, govulncheck |
+| `.github/workflows/mobile.yml` | CI: Android unit tests, lint, debug APK; iOS simulator build and tests |
 
 ## Quick start (local development)
 
-Requirements: Node.js 20.11+ (tested on 26.x), a MongoDB instance (Atlas M0 or local), Go 1.22+ for the agent.
+Requirements: Node.js 22.12+ (tested on 26.x), a MongoDB instance (Atlas M0 or local), Go 1.22+ for the agent. Android: JDK 17 and Android SDK 35. iOS: macOS with Xcode 16 and XcodeGen.
 
 ```powershell
 npm install
@@ -44,33 +52,43 @@ Get the code from **Gateways → Pair a gateway** in the web app.
 npm run typecheck
 npm test          # contracts unit tests, API integration tests (in-memory MongoDB), web component tests
 npm run build
+npm run openapi -w server   # regenerate docs/OPENAPI.yaml and the API reference table
 cd gateway; go vet ./...; go test ./...
+```
+
+Live journeys (register → household → invite → role → pair → telemetry → health → devices → diagnostics → alerts → command → revoke → removal → export/delete), with the API running and `ALLOW_DEV_GATEWAYS=true`:
+
+```powershell
+cd gateway; go build -o ../homelink-agent.exe ./cmd/homelink-agent; cd ..
+node scripts/e2e-journeys.mjs ./homelink-agent.exe ./e2e-state
 ```
 
 Actual results of the last local run are recorded in [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md#latest-recorded-results).
 
 ## Feature status
 
+VERIFIED = implemented and tested · IMPLEMENTED, NOT VERIFIED · BLOCKED (external dependency) · NOT STARTED.
+Full table with evidence: [docs/PRODUCT_REQUIREMENTS.md](docs/PRODUCT_REQUIREMENTS.md).
+
 | Feature | Status |
 | --- | --- |
-| Email/password auth, rotating refresh tokens, revoke-all-sessions | Implemented and tested |
-| Firebase Authentication identity provider | Implemented but not fully verified (no Firebase project credentials used) |
-| Households, owner membership, server-side RBAC, tenant isolation | Implemented and tested |
-| Gateway pairing (one-time code, Ed25519 device key) | Implemented and tested (mock gateway) |
-| Signed gateway requests, replay protection, revocation | Implemented and tested (mock gateway) |
-| Telemetry ingestion, device inventory, health score | Implemented and tested (mock gateway) |
-| Web dashboard: overview, devices, gateways, activity, settings | Implemented but not fully verified (component tests only; no browser E2E yet) |
-| OpenWrt adapter (DHCP leases, ARP, hostapd via ubus) | Requires physical hardware (fixture-tested only) |
-| Linux adapter | Implemented but not fully verified on a dedicated gateway |
-| Development adapter | Implemented and tested — simulated devices, always labelled |
-| Household invitations, member management | Not implemented |
-| Remote commands (allowlisted) | Not implemented |
-| On-demand diagnostics | Not implemented (continuous probes only) |
-| Notifications | Not implemented |
-| Admin portal | Not implemented |
-| Data export / account deletion | Not implemented |
-| Android app (Kotlin/Compose) | Not implemented — no JDK/Android SDK in the build environment |
-| iOS app (Swift/SwiftUI) | Not implemented — requires macOS and Xcode |
-| Deployment (Firebase Hosting, Render, Atlas) | Not deployed |
+| Accounts: sign-up/in, rotating refresh tokens with reuse detection, lockout, sessions, password change | VERIFIED |
+| Password reset and email verification | Token flows VERIFIED; email delivery BLOCKED (no provider) |
+| Firebase Authentication provider | IMPLEMENTED, NOT VERIFIED (no credentials) |
+| Households, five roles, invitations, ownership transfer, deletion, tenant isolation | VERIFIED |
+| Gateway pairing, signed requests, key rotation, revocation | VERIFIED (development adapter and test signer) |
+| Telemetry, health score, history, incidents | VERIFIED (measurements from a PC, not a router) |
+| Device inventory, labels, privacy controls | VERIFIED (simulated devices) |
+| Allowlisted commands and on-demand diagnostics | VERIFIED (development adapter) |
+| In-app notifications and preferences | VERIFIED |
+| Email and push notifications | BLOCKED (provider credentials) |
+| Platform admin console | VERIFIED (API tests, browser check) |
+| Data export, account deletion, retention TTLs | Export/deletion VERIFIED; TTL expiry IMPLEMENTED, NOT VERIFIED |
+| Rule-based troubleshooting (AI unavailable) | VERIFIED |
+| Web application (all workflows, themes, accessibility basics) | IMPLEMENTED; component tests and manual browser checks, no automated E2E/a11y |
+| OpenWrt adapter and procd service | BLOCKED (needs a physical router; fixture-tested only) |
+| Android app | Built: 14/14 unit tests pass, debug APK produced; IMPLEMENTED, NOT VERIFIED on a device or emulator |
+| iOS app | IMPLEMENTED, NOT VERIFIED (needs the macOS CI run) |
+| Deployment | NOT STARTED (needs approval) |
 
 Payments remain disabled (`ENABLE_GENERAL_PAYMENTS=false`, `VITE_ENABLE_PAYMENTS=false`); the API refuses to start if enabled.

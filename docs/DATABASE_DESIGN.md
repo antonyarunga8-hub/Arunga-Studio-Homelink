@@ -1,61 +1,77 @@
-# Database design (MongoDB)
+# Database design
 
-All timestamps are UTC `Date`. Every tenant-scoped document carries `householdId`; every query on a household route filters by the `householdId` that `requireHousehold` resolved from the caller's membership — never by a client-supplied household on its own.
+MongoDB (Atlas M0 in production, local `mongod` / `mongodb-memory-server` in
+development and tests), accessed through Mongoose 9 with `strictQuery`. All
+timestamps are stored as UTC `Date`. Every household-owned document carries
+`householdId`, and every household query filters on it (tenant isolation).
+Secrets are never stored in plain form: tokens, codes and passwords are hashed;
+gateways store only **public** keys.
 
-Mongoose `autoIndex` creates the indexes below at startup. Schema evolution: additive fields only for v0.x; any breaking change needs a migration script under `server/migrations/` (none exist yet) and an entry in DECISION_LOG.
+## Collections
 
-## Implemented collections
+| Collection | Purpose | Key fields | Indexes | Retention / deletion |
+|---|---|---|---|---|
+| `users` | Accounts | email (unique, lowercase), displayName, passwordHash (scrypt, `select: false`), authProvider, firebaseUid, emailVerifiedAt, platformRole, status, tokenVersion, failedLoginCount, lockedUntil, lastLoginAt | email unique; firebaseUid unique sparse; platformRole | Deleted on account deletion |
+| `refreshTokens` | Sessions | userId, tokenHash (SHA-256), family, rotatedAt, revokedAt, expiresAt, userAgent, lastUsedAt | tokenHash unique; family; (userId, revokedAt) | TTL at `expiresAt`; deleted with the user |
+| `authTokens` | Email verification / password reset | userId, purpose, tokenHash, expiresAt, usedAt | tokenHash unique; (userId, purpose) | TTL at `expiresAt` |
+| `households` | Household | name, timezone, ownerId, status (active, deleted), deletedAt | ownerId; (status, createdAt) | On deletion the record is marked `deleted` and its network data is erased (see below); the record itself, with its name, is kept |
+| `householdMembers` | Membership and role | householdId, userId, role, status, joinedAt, removedAt | (householdId, userId) unique; (userId, status) | Marked `removed` on household deletion, member removal or account deletion |
+| `householdInvitations` | Invitations | householdId, tokenHash, role, email?, createdBy, expiresAt, acceptedAt, revokedAt | tokenHash unique; (householdId, createdAt) | TTL 30 days after `expiresAt` |
+| `gateways` | Gateway identity and status | householdId, name, kind (openwrt, linux, development), publicKey (Ed25519, base64), keyFingerprint, previousKeyFingerprints, keyRotatedAt, agentVersion, platform, capabilities, enrolledBy, lastSeenAt, lastTelemetryAt, bufferedReports, revokedAt, revokedBy | (householdId, revokedAt); publicKey unique; (revokedAt, lastSeenAt) | Revoked, not deleted, on removal or household deletion, so the key can never be reused |
+| `gatewayEnrollments` | One-time pairing codes | householdId, codeHash, gatewayName, createdBy, expiresAt, usedAt | codeHash unique | TTL 24 h after `expiresAt` |
+| `gatewayNonces` | Replay protection | gatewayId, nonce, expiresAt | (gatewayId, nonce) unique | TTL at `expiresAt` |
+| `gatewayCommands` | Command lifecycle | householdId, gatewayId, type, params, status, requestedBy, idempotencyKey, expiresAt, deliveredAt, completedAt, timeoutSec, result, error | (gatewayId, status, createdAt); (householdId, createdAt); (householdId, requestedBy, idempotencyKey) unique partial | TTL 90 days |
+| `telemetrySnapshots` | Aggregated health reports (no device identifiers) | householdId, gatewayId, observedAt, receivedAt, internet probes, dns, gateway stats, deviceCounts, sources | (householdId, observedAt); (gatewayId, observedAt) | TTL `TELEMETRY_RETENTION_DAYS` on `receivedAt` |
+| `networkDevices` | Device inventory | householdId, gatewayId, macKey (HMAC), mac, ipv4, hostname, connection, band, signalDbm, online, label, category, categorySource, group, ownerLabel, restricted, source, firstSeenAt, lastSeenAt | (gatewayId, macKey) unique; (householdId, online, lastSeenAt); (householdId, group) | TTL `DEVICE_RETENTION_DAYS` on `lastSeenAt`; deleted on household deletion |
+| `deviceEvents` | Device presence history | householdId, deviceId, kind, at | (deviceId, at); (householdId, at) | TTL `TELEMETRY_RETENTION_DAYS` |
+| `incidents` | Outages and degradations | householdId, gatewayId, kind, open, startedAt, endedAt, peak | one open incident per (gatewayId, kind) — unique partial; (householdId, startedAt) | TTL 180 days |
+| `notifications` | Per-user alerts | userId, householdId, type, severity, title, body, link, dedupeKey, readAt | (userId, dedupeKey) unique; (userId, createdAt); (userId, readAt); householdId | TTL 90 days; deleted with household or account |
+| `notificationPreferences` | Per-user, per-household settings | userId, householdId, minSeverity, mutedTypes | (userId, householdId) unique | Deleted with account |
+| `auditEvents` | Security and activity log | at, actorType, actorId, actorLabel, householdId, action, targetType, targetId, outcome, ip, requestId, metadata | (householdId, at); (actorId, at) | TTL `AUDIT_RETENTION_DAYS` |
 
-### `users`
-| Field | Notes |
-| --- | --- |
-| `email` | unique, lowercase |
-| `displayName` | ≤ 80 chars |
-| `authProvider` | `local` \| `firebase` |
-| `passwordHash` | scrypt (N=2^15, r=8, p=1, 16-byte salt, 64-byte key). `select: false` — never returned |
-| `firebaseUid` | unique, sparse |
-| `status` | `active` \| `disabled` |
-| `tokenVersion` | incremented by "sign out everywhere" to invalidate all access tokens |
-| `lastLoginAt`, `createdAt`, `updatedAt` | |
+Configurable TTLs (`telemetry_retention_ttl`, `device_event_retention_ttl`,
+`device_retention_ttl`, `audit_retention_ttl`) are created or updated with
+`collMod` on every server start (`ensureRetentionIndexes`), so changing the
+environment variable changes retention.
 
-Indexes: `{email:1}` unique, `{firebaseUid:1}` unique sparse. Access: self only (`/auth/me`). Retention: life of account. Deletion: **not implemented yet**.
+## Household deletion (`deleteHouseholdData`)
 
-### `refreshTokens`
-`userId`, `tokenHash` (SHA-256 of the token; the token itself is never stored), `family`, `expiresAt`, `rotatedAt`, `revokedAt`, `userAgent`.
-Indexes: `{tokenHash:1}` unique, `{family:1}`, TTL on `expiresAt` (deleted at expiry). Reuse of a rotated token revokes the whole family.
+Erases devices, telemetry, device events, incidents, commands, pairing codes,
+invitations, notifications and preferences; revokes gateways; marks
+memberships removed; marks the household `deleted`. Kept: the household record
+(name, time zone), revoked gateway records, removed memberships and audit
+events (until audit retention). See [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
 
-### `households`
-`name`, `timezone`, `ownerId`, `status` (`active`/`deleted`). Index `{ownerId:1}`.
+## Relationships
 
-### `householdMembers`
-`householdId`, `userId`, `role` (`owner|admin|member|viewer`), `status`. Indexes: `{householdId:1,userId:1}` unique, `{userId:1,status:1}`. Household + owner membership are created in one transaction (Atlas is a replica set; standalone dev servers fall back to two writes).
+```mermaid
+erDiagram
+  users ||--o{ householdMembers : has
+  households ||--o{ householdMembers : has
+  households ||--o{ householdInvitations : issues
+  households ||--o{ gateways : owns
+  gateways ||--o{ telemetrySnapshots : reports
+  gateways ||--o{ networkDevices : sees
+  networkDevices ||--o{ deviceEvents : logs
+  gateways ||--o{ gatewayCommands : receives
+  gateways ||--o{ incidents : raises
+  users ||--o{ notifications : receives
+  users ||--o{ refreshTokens : holds
+```
 
-### `gateways`
-`householdId`, `name`, `kind` (`openwrt|linux|development`), `publicKey` (raw Ed25519, base64 — **public** key only), `keyFingerprint`, `agentVersion`, `platform`, `capabilities[]`, `enrolledBy`, `lastSeenAt`, `lastTelemetryAt`, `lastUptimeSec`, `revokedAt`, `revokedBy`.
-Indexes: `{householdId:1,revokedAt:1}`, `{publicKey:1}` unique. Revocation is a soft flag so history and audit stay consistent.
+## Access rules
 
-### `gatewayEnrollments`
-`householdId`, `codeHash` (SHA-256 of the one-time code), `gatewayName`, `createdBy`, `expiresAt` (15 min), `usedAt`, `gatewayId`.
-Indexes: `{codeHash:1}` unique; TTL `expiresAt` + 24 h.
+* Household data is reachable only through `/households/:householdId/…` routes
+  guarded by `requireHousehold(permission)`.
+* Gateways can write only their own telemetry, heartbeats and command results
+  (gateway ID comes from the verified signature, never from the body).
+* Platform admin routes read only users, household names/counts, gateway
+  metadata and audit events — never telemetry, devices or commands.
 
-### `gatewayNonces`
-`gatewayId`, `nonce`, `expiresAt`. Unique `{gatewayId:1,nonce:1}` gives replay protection; TTL removes nonces after the signature window (10 min).
+## Schema evolution
 
-### `telemetrySnapshots`
-`householdId`, `gatewayId`, `observedAt`, `receivedAt`, `gateway{uptimeSec,load1,memoryUsedPct,source}`, `internet{reachable,dns,probes[],packetLossPct,medianLatencyMs}`, `deviceCount`, `onlineDeviceCount`, `devicesSource`.
-**No device identifiers are stored in snapshots.** Indexes: `{householdId:1,observedAt:-1}`, `{gatewayId:1,observedAt:-1}`, TTL `telemetry_retention_ttl` on `receivedAt` = `TELEMETRY_RETENTION_DAYS` (default 30), created/updated at startup.
-
-### `networkDevices`
-`householdId`, `gatewayId`, `macKey` (HMAC-SHA256 with `DEVICE_ID_PEPPER`), `mac`, `ipv4`, `hostname`, `connection`, `band`, `signalDbm`, `online`, `label`, `category`, `categorySource` (`user`/`unclassified`), `source` (`measured`/`reported_by_router`/`simulated`), `firstSeenAt`, `lastSeenAt`.
-Indexes: `{gatewayId:1,macKey:1}` unique, `{householdId:1,online:-1,lastSeenAt:-1}`.
-Access: MAC shown in full only to roles with `devices.read_identifiers` (owner, admin); masked otherwise. Retention: kept while the gateway exists; **no automatic purge of long-absent devices yet** (tracked in KNOWN_LIMITATIONS).
-
-### `auditEvents`
-`at`, `householdId?`, `actorType` (`user|gateway|system`), `actorId`, `actorLabel`, `action`, `targetType`, `targetId`, `outcome` (`success|denied|failure`), `requestId`, `ip`, `metadata`.
-Indexes: `{householdId:1,at:-1}`, `{actorId:1,at:-1}`. The application only inserts. Retention policy: 1 year (operational; TTL not yet applied — see KNOWN_LIMITATIONS).
-
-## Planned collections
-`invitations`, `diagnosticJobs`, `diagnosticResults`, `gatewayCommands`, `commandResults`, `notifications`, `userPreferences`, `supportSessions`, `featureFlags`, `routers` (compatibility registry), `deviceObservations` (presence history). None exist in code yet.
-
-## Never stored
-Router admin passwords, Wi-Fi passwords, gateway private keys, raw refresh tokens, raw enrollment codes, Firebase service-account credentials.
+No migration framework is used yet. Changes so far are additive (new optional
+fields, new collections, new indexes), which Mongoose and MongoDB handle without
+migration. Before any change that renames or removes fields, add a versioned,
+idempotent migration script under `server/src/cli/` and record it in
+[DECISION_LOG.md](DECISION_LOG.md).

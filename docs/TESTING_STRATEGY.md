@@ -2,50 +2,90 @@
 
 | Layer | Tool | What it proves | Location |
 | --- | --- | --- | --- |
-| Contracts | Vitest | Health scoring rules, RBAC table invariants, canonical signing string, strict telemetry schema | `packages/contracts/src/*.test.ts` |
-| API integration | Vitest + Supertest + mongodb-memory-server (single-node **replica set**, real MongoDB 7.0) | Auth flows, refresh rotation and reuse detection, cookie flags, revoke-all, tenant isolation (404 for other households, cross-household device edit), RBAC denials + audit, enrollment single-use, signed requests (replay, tamper, skew, unsigned, wrong key), data-source policy, revocation lockout, MAC masking, audit trail, production config guards | `server/test/vertical-slice.test.ts` |
-| Web components | Vitest + Testing Library (jsdom) | Health ring announces text status, dev-data banner, chart gaps and accessible table, empty chart state | `web/src/components/*.test.tsx` |
-| Gateway agent | `go test` | OpenWrt/Linux parsers against fixtures, ubus allowlist, `/proc` stats, development data labelling, signing verifiable by a test server, revocation mapping, plain-HTTP refusal, DNS/TCP probe maths, key persistence and decommission, agent loop stop on revoke, bounded backoff | `gateway/internal/**/*_test.go` |
+| Contracts | Vitest | Health scoring, RBAC matrix invariants and grant rules, signing strings, strict schemas, command definitions, troubleshooting rules | `packages/contracts/src/*.test.ts` |
+| API integration | Vitest + Supertest + mongodb-memory-server (single-node replica set, real `mongod`) | Auth (rotation, reuse detection, lockout, reset and verification with the dev outbox), routes against all five roles and outsiders, cross-household ID substitution, invitations (reuse, expiry, revocation, email binding), ownership transfer, deletion, gateway signing (replay, tamper, skew, wrong key, revoked), key rotation, commands (permissions, capability, 428 confirmation, idempotency, expiry, timeouts, result validation), incidents and notifications, admin isolation, export and deletion, production config guards | `server/test/vertical-slice.test.ts`, `server/test/phase2.test.ts` |
+| API contract | Vitest | Every route in the source is in the OpenAPI route table and vice versa; household routes declare permissions; `docs/OPENAPI.yaml` and the API reference table are current | `server/test/openapi.test.ts` |
+| Web | Vitest + Testing Library (jsdom) | Health ring text, development banner, chart gaps and accessible table, members page by role, invite page signed out and accept, command history, theme | `web/src/**/*.test.tsx` |
+| Gateway agent | `go test` | Adapters against fixtures, ubus allowlist, local gateway check, offline buffer limits and ordering, command allowlist and strict params, expiry and duplicates, signing, revocation, key rotation and crash recovery, backoff, plain-HTTP refusal, probes | `gateway/internal/**/*_test.go` |
+| Android | JUnit + MockWebServer; Compose UI tests | Session handling and refresh, offline cache, command idempotency, business rules; three UI components | `android/app/src/test`, `android/app/src/androidTest` |
+| iOS | XCTest (URLProtocol stub); XCUITest | Same areas as Android | `ios/HomeLinkTests`, `ios/HomeLinkUITests` |
+| Live end-to-end | Node script, real API + MongoDB + compiled Go agent (development adapter) | Journeys 1–15 of the Phase 2 directive | `scripts/e2e-journeys.mjs` |
 
-**Mocks are labelled.** API tests use `MockGateway` (`server/test/helpers.ts`), a Node implementation of the HL1 signer. Go adapter tests use hand-written fixtures. None of these is evidence of compatibility with a physical router.
+**Mocks are labelled.** API tests use `MockGateway` (`server/test/helpers.ts`),
+a Node implementation of the HL1 signer. Go adapter tests use fixture files.
+The live run uses the development adapter, whose devices are simulated; its
+internet measurements are real but come from a Windows PC. None of this is
+evidence of compatibility with a physical router.
 
 ## Running
 
 ```powershell
-npm test                                    # all JS workspaces
+npm test                                    # contracts, API, web
 cd gateway; go vet ./...; go test ./...
+cd android; ./gradlew testDebugUnitTest assembleDebug
+node scripts/e2e-journeys.mjs <agent> <empty-dir>   # API running with ALLOW_DEV_GATEWAYS=true
 ```
 
-On a slow connection the first API test run downloads a MongoDB binary (~630 MB on Windows, ~70 MB on Linux). Point `MONGOMS_SYSTEM_BINARY` at an existing `mongod` to skip it.
-
-## Not yet covered
-Browser E2E (Playwright) across the real slice, axe accessibility scans, load tests (p95 targets), Firebase provider against a real project, hardware-in-the-loop gateway tests, Android/iOS tests (apps not built).
+Point `MONGOMS_SYSTEM_BINARY` at an existing `mongod` to skip the MongoDB
+download in API tests.
 
 ## Latest recorded results
 
-Environment: Windows 11, Node 26.15.0, npm 11.21.3, Go 1.27.5, 2026-12-23.
+Run on 2026-12-23, Windows 11, Node 26.15.0, Go 1.27.5, JDK 17.0.21, on branch
+`phase-2/platform` (working tree before the Phase 2 mobile/docs commits).
 
-| Check | Result |
-| --- | --- |
-| `tsc` contracts / server / web | Pass (0 errors) |
-| Contracts unit tests | 9 / 9 pass |
-| Web component tests | 5 / 5 pass |
-| API integration tests (real `mongod` 7.0.24 replica set) | 20 / 20 pass |
-| `gofmt -l`, `go vet` | Clean |
-| Go tests (adapters, agent, diagnostics, identity, transport) | All packages pass |
-| Go cross-compile linux/arm64, linux/mipsle, linux/amd64, windows/amd64 | Pass (6.5–7.8 MB static binaries) |
-| `npm run build` server (tsup) and web (Vite) | Pass (web JS 405 kB / 121 kB gzip) |
-| `npm audit --omit=dev` | Initially 13 (2 critical: mongodb driver/mongoose; 2 high: zod, react-router). Fixed by upgrading to mongoose 9.13, zod 4.6, react-router 7.18, firebase-admin 14.7 → **0 vulnerabilities** |
-| Production config guard | Verified: built server refuses to start with `ALLOW_DEV_GATEWAYS=true` and placeholder secrets under `NODE_ENV=production` |
-| Live local end-to-end (manual, browser + real processes) | Pass — see below |
+| Check | Command | Result |
+|---|---|---|
+| Type check (contracts, server, web) | `npm run typecheck` | Pass |
+| Contracts tests | `npm test` | 25/25 passed (2 files) |
+| API integration + contract tests | `npm test` | 59/59 passed (3 files: 20 + 33 + 6) |
+| Web component tests | `npm test` | 11/11 passed (2 files) |
+| Production builds (server, web) | `npm run build` | Pass; web bundle 488.7 kB JS (149.4 kB gzip) |
+| Go format / vet / tests | `gofmt -l .`, `go vet ./...`, `go test ./...` | Clean / clean / 36 tests passed, 0 failed |
+| Go cross-compile | linux arm64, mipsle, amd64, arm (v7) | Pass (binaries 6–7.4 MB) |
+| Android Kotlin compile | `gradle compileDebugKotlin` | Pass after fixing 22 compile errors from the first build (missing imports) |
+| Android unit tests | `gradle testDebugUnitTest` | 14/14 passed |
+| Android debug APK | `gradle assembleDebug assembleDebugAndroidTest` | Built: `app-debug.apk` 19.6 MB, debug-key signed, verified with `apksigner`; instrumented test APK built |
+| Android lint | `gradle lintDebug` | Not completed locally: Gradle could not download the lint engine (`lint` and `intellij-core` 31.7.3 jars) over this connection after 6 attempts. Runs in mobile CI. |
+| Android instrumented UI tests | — | Not run (no emulator or device) |
+| iOS build and tests | — | Not run (needs macOS; runs in mobile CI after push) |
+| Live journeys 1–15 | `node scripts/e2e-journeys.mjs` | 49/49 checks passed |
+| npm audit (all, incl. dev) | `npm audit` | 0 vulnerabilities, after upgrading vitest 3 → 5.1.2, jsdom 25 → 31.3.0, mongodb-memory-server 10 → 12.1.0 (before: 9 vulnerable dev packages, 4 critical) |
+| npm audit (production) | `npm audit --omit=dev` | 0 vulnerabilities |
+| Go vulnerabilities | `govulncheck ./...` (v1.11.0) | No vulnerabilities found |
 
-## Live local end-to-end run (2026-12-23)
+### Live journey runs
 
-Real processes, not mocks: `mongod` 7.0.24 (single-node replica set), the API dev server, the Vite web app, and the compiled Go agent (`windows/amd64`) using the **development adapter**.
+All runs of the script are recorded:
 
-1. Registered an account in the web app → created household → generated a pairing code.
-2. `homelink-agent enroll` with that code → gateway created; reusing the same code was rejected (`401 invalid_enrollment_code`).
-3. `homelink-agent run` → signed telemetry accepted every 60 s. The dashboard showed the development banner, a health score from **real** DNS/TCP probes made by this PC, six devices labelled *Simulated*, and the gateway online. Both dark and light themes were checked.
-4. Removed the gateway in the UI → on its next cycle the agent received `gateway_revoked` and stopped.
+1. 48/49 — the script sent an invalid device category (`computer`); the API
+   correctly returned 400. Script fixed to use `laptop`.
+2. 48/49 — on-demand diagnostics returned `failed` because the latency check
+   measured a median above 250 ms while the connection was saturated by
+   downloads. That is a correct result; the check now requires that
+   diagnostics run and report every requested check, whatever the outcomes.
+3. 47/49 — two sign-ins were refused with 429: the script had used the
+   10-per-15-minutes login allowance. Correct behaviour; the API was restarted
+   (clearing in-memory limits) before the next run.
+4. **49/49** — final run. Diagnostics: DNS pass, internet pass, latency pass,
+   local gateway "unsupported" (the development adapter has no router).
 
-What this does **not** prove: anything about a physical router. Device data came from the development adapter. No OpenWrt/Linux router was available, so the OpenWrt adapter has only been tested against fixture files (see `HARDWARE_COMPATIBILITY.md`).
+### Manual browser run
+
+Web app against the real local API and agent: sign-in, overview with live
+data, diagnostics run, members and invitations, gateway restart with
+confirmation, notifications, account page, phone-width overview and devices.
+Two layout bugs were found and fixed (gateway card header, hidden account links
+on phones).
+
+### Phase 1 baseline (`d61d3c7`)
+
+Contracts 9/9, web 5/5, API 20/20, Go tests passing; GitHub Actions CI passed
+on `main`.
+
+## Not yet covered
+
+Browser E2E (Playwright) and automated accessibility audits; Android
+instrumented tests on an emulator; anything iOS until CI runs; TTL expiry over
+real time; the 30-minute notification cooldown over real time; load testing;
+the Firebase provider; any physical router.
