@@ -9,7 +9,8 @@
     "build": "tsup",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "admin:grant": "tsx --env-file-if-exists=.env src/cli/grant-platform-role.ts"
+    "admin:grant": "tsx --env-file-if-exists=.env src/cli/grant-platform-role.ts",
+    "openapi": "tsx src/cli/generate-openapi.ts"
   },
   "dependencies": {
     "@homelink/contracts": "*",
@@ -32,11 +33,11 @@
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^22.10.2",
     "@types/supertest": "^6.0.2",
-    "mongodb-memory-server": "^10.1.3",
+    "mongodb-memory-server": "^12.1.0",
     "supertest": "^7.0.0",
     "tsup": "^8.3.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "vitest": "^3.0.0"
+    "vitest": "^5.1.2"
   }
 }
