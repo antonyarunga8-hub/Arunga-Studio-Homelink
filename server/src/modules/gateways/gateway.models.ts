@@ -18,11 +18,17 @@ const gatewaySchema = new Schema(
     lastUptimeSec: { type: Number },
     revokedAt: { type: Date },
     revokedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    keyRotatedAt: { type: Date },
+    /** Fingerprints of keys this gateway used before rotation (for audit). */
+    previousKeyFingerprints: [{ type: String }],
+    /** Reports waiting in the agent's offline buffer, as last reported. */
+    bufferedReports: { type: Number },
   },
   { timestamps: true },
 );
 gatewaySchema.index({ householdId: 1, revokedAt: 1 });
 gatewaySchema.index({ publicKey: 1 }, { unique: true });
+gatewaySchema.index({ revokedAt: 1, lastSeenAt: 1 });
 
 export type GatewayDoc = InferSchemaType<typeof gatewaySchema> & { _id: Types.ObjectId; createdAt: Date };
 export const Gateway = model('Gateway', gatewaySchema, 'gateways');

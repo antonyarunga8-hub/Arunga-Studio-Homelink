@@ -1,22 +1,31 @@
 import type { Request } from 'express';
-import type { AnyBulkWriteOperation } from 'mongoose';
+import type { AnyBulkWriteOperation, Types } from 'mongoose';
 import type { Telemetry } from '@homelink/contracts';
 import { hmacHex } from '../../lib/crypto';
 import { audit } from '../audit/audit';
 import { Gateway } from '../gateways/gateway.models';
-import { NetworkDevice, TelemetrySnapshot } from './telemetry.models';
+import { evaluateTelemetry, markGatewaySeen } from '../monitoring/incidents';
+import { notify } from '../notifications/notifications';
+import { DeviceEvent, NetworkDevice, TelemetrySnapshot } from './telemetry.models';
 
 let pepper = '';
 export function configureDevicePepper(value: string) {
   pepper = value;
 }
+export function deviceMacKey(mac: string) {
+  return hmacHex(pepper, mac);
+}
 
 /**
  * Persists one validated telemetry report:
  *  1. Stores an aggregated snapshot (no device identifiers in snapshots).
- *  2. Upserts the live device inventory for this gateway.
+ *  2. Upserts the live device inventory for this gateway and records
+ *     discovered / online / offline transitions as device events.
  *  3. Marks this gateway's devices that were not reported as offline.
- *  4. Updates gateway last-seen and records newly discovered devices in the audit log.
+ *  4. Updates gateway last-seen, evaluates incidents and sends notifications.
+ *
+ * Buffered reports (replayed after an outage) are stored with their original
+ * `observedAt`, but only the newest report changes live device state.
  */
 export async function ingestTelemetry(req: Request, t: Telemetry) {
   const gateway = req.gateway!;
@@ -42,8 +51,53 @@ export async function ingestTelemetry(req: Request, t: Telemetry) {
     devicesSource: t.devices.source,
   });
 
-  // De-duplicate by MAC within the report (last entry wins).
+  const gw = await Gateway.findById(gateway.id).select('lastTelemetryAt').lean();
+  const isNewest = !gw?.lastTelemetryAt || observedAt >= new Date(gw.lastTelemetryAt.getTime() - 1000) || isLiveReport(observedAt, receivedAt);
+  const ref = { id: gateway.id, householdId: gateway.householdId, name: gateway.name };
+  await markGatewaySeen(ref, receivedAt);
+
+  let discovered = 0;
   const byMac = new Map(t.devices.items.map((d) => [d.mac, d]));
+  if (isNewest) {
+    discovered = await applyInventory(gateway, t, byMac, observedAt);
+    await evaluateTelemetry(ref, {
+      observedAt,
+      reachable: t.internet.reachable,
+      dnsOk: t.internet.dns.ok,
+      medianLatencyMs: t.internet.medianLatencyMs,
+      packetLossPct: t.internet.packetLossPct,
+    });
+  }
+
+  await Gateway.updateOne(
+    { _id: gateway.id, revokedAt: null },
+    {
+      lastSeenAt: receivedAt,
+      ...(isNewest ? { lastTelemetryAt: observedAt } : {}),
+      ...(t.gateway.uptimeSec !== undefined && isNewest ? { lastUptimeSec: t.gateway.uptimeSec } : {}),
+    },
+  );
+
+  return { devices: byMac.size, discovered, applied: isNewest };
+}
+
+/** A report observed within the last 2 minutes is live, even if clocks differ slightly. */
+function isLiveReport(observedAt: Date, receivedAt: Date) {
+  return receivedAt.getTime() - observedAt.getTime() < 120_000;
+}
+
+async function applyInventory(
+  gateway: NonNullable<Request['gateway']>,
+  t: Telemetry,
+  byMac: Map<string, Telemetry['devices']['items'][number]>,
+  observedAt: Date,
+) {
+  const keyByMac = new Map([...byMac.keys()].map((mac) => [mac, deviceMacKey(mac)]));
+  const before = await NetworkDevice.find({ gatewayId: gateway.id })
+    .select('_id macKey online label hostname')
+    .lean();
+  const beforeByKey = new Map(before.map((d) => [d.macKey, d]));
+
   const ops: AnyBulkWriteOperation[] = [...byMac.values()].map((d) => {
     const set: Record<string, unknown> = {
       mac: d.mac,
@@ -62,7 +116,7 @@ export async function ingestTelemetry(req: Request, t: Telemetry) {
     else setOnInsert.lastSeenAt = observedAt;
     return {
       updateOne: {
-        filter: { gatewayId: gateway.id, macKey: hmacHex(pepper, d.mac) },
+        filter: { gatewayId: gateway.id, macKey: keyByMac.get(d.mac) },
         update: { $set: set, $setOnInsert: setOnInsert, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
         upsert: true,
       },
@@ -74,23 +128,31 @@ export async function ingestTelemetry(req: Request, t: Telemetry) {
     const result = await NetworkDevice.bulkWrite(ops, { ordered: false });
     discovered = result.upsertedCount;
   }
-  const reportedKeys = [...byMac.keys()].map((mac) => hmacHex(pepper, mac));
-  await NetworkDevice.updateMany(
-    { gatewayId: gateway.id, macKey: { $nin: reportedKeys }, online: true },
-    { online: false },
-  );
+  const reportedKeys = [...keyByMac.values()];
+  await NetworkDevice.updateMany({ gatewayId: gateway.id, macKey: { $nin: reportedKeys }, online: true }, { online: false });
 
-  await Gateway.updateOne(
-    { _id: gateway.id, revokedAt: null },
-    {
-      lastSeenAt: receivedAt,
-      lastTelemetryAt: receivedAt,
-      ...(t.gateway.uptimeSec !== undefined ? { lastUptimeSec: t.gateway.uptimeSec } : {}),
-    },
-  );
+  // Transitions → device events and notifications.
+  const after = await NetworkDevice.find({ gatewayId: gateway.id }).select('_id macKey online label hostname').lean();
+  const events: Array<{ householdId: Types.ObjectId; gatewayId: Types.ObjectId; deviceId: Types.ObjectId; type: string; at: Date }> = [];
+  const newDevices: typeof after = [];
+  const wentOfflineLabelled: typeof after = [];
+  for (const d of after) {
+    const prev = beforeByKey.get(d.macKey);
+    const base = { householdId: gateway.householdId, gatewayId: gateway.id, deviceId: d._id, at: observedAt };
+    if (!prev) {
+      events.push({ ...base, type: 'discovered' });
+      newDevices.push(d);
+    } else if (!prev.online && d.online) {
+      events.push({ ...base, type: 'online' });
+    } else if (prev.online && !d.online) {
+      events.push({ ...base, type: 'offline' });
+      if (d.label) wentOfflineLabelled.push(d);
+    }
+  }
+  if (events.length) await DeviceEvent.insertMany(events, { ordered: false });
 
   if (discovered > 0) {
-    await audit(req, {
+    await audit(null, {
       householdId: gateway.householdId,
       actorType: 'gateway',
       actorId: gateway.id,
@@ -101,7 +163,39 @@ export async function ingestTelemetry(req: Request, t: Telemetry) {
       outcome: 'success',
       metadata: { count: discovered, source: t.devices.source },
     });
+    // The very first report of a gateway discovers everything; summarise it instead of one alert per device.
+    const firstReport = before.length === 0;
+    if (firstReport) {
+      await notify({
+        householdId: gateway.householdId,
+        type: 'device.new',
+        title: `${discovered} devices found`,
+        body: `${gateway.name} reported its first device list${t.devices.source === 'simulated' ? ' (simulated development data)' : ''}.`,
+        link: `/h/${gateway.householdId}/devices`,
+        dedupeKey: `devices:first:${gateway.id}`,
+      });
+    } else {
+      for (const d of newDevices.slice(0, 10)) {
+        await notify({
+          householdId: gateway.householdId,
+          type: 'device.new',
+          title: 'New device on your network',
+          body: `${d.hostname || 'A device without a name'} connected through ${gateway.name}${t.devices.source === 'simulated' ? ' (simulated)' : ''}.`,
+          link: `/h/${gateway.householdId}/devices/${d._id}`,
+          dedupeKey: `device:new:${d._id}`,
+        });
+      }
+    }
   }
-
-  return { devices: byMac.size, discovered };
+  for (const d of wentOfflineLabelled.slice(0, 10)) {
+    await notify({
+      householdId: gateway.householdId,
+      type: 'device.offline',
+      title: `${d.label} went offline`,
+      body: `${d.label} stopped appearing on ${gateway.name}.`,
+      link: `/h/${gateway.householdId}/devices/${d._id}`,
+      dedupeKey: `device:offline:${d._id}:${observedAt.getTime()}`,
+    });
+  }
+  return discovered;
 }

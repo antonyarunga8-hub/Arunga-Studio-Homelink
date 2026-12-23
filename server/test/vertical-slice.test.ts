@@ -157,14 +157,19 @@ describe('gateway enrollment and signed telemetry (mock gateway)', () => {
     expect(again.status).toBe(401);
   });
 
-  it('only owners can create enrollment codes', async () => {
+  // Phase 2 matrix: owner, admin and network_manager may pair gateways; member and viewer may not.
+  it('members and guests cannot create enrollment codes', async () => {
     const owner = await registerUser(app, 'o@example.test');
     const hid = await createHousehold(app, owner.token);
-    const admin = await registerUser(app, 'adm@example.test');
-    await Membership.create({ householdId: new Types.ObjectId(hid), userId: new Types.ObjectId(admin.userId), role: 'admin' });
-    const res = await request(app).post(`/api/v1/home-link/households/${hid}/gateways/enrollments`).set(auth(admin.token)).send({ gatewayName: 'x' });
+    const member = await registerUser(app, 'mem@example.test');
+    await Membership.create({ householdId: new Types.ObjectId(hid), userId: new Types.ObjectId(member.userId), role: 'member' });
+    const res = await request(app).post(`/api/v1/home-link/households/${hid}/gateways/enrollments`).set(auth(member.token)).send({ gatewayName: 'x' });
     expect(res.status).toBe(403);
     expect(await AuditEvent.countDocuments({ action: 'permission.denied' })).toBe(1);
+    const manager = await registerUser(app, 'nm@example.test');
+    await Membership.create({ householdId: new Types.ObjectId(hid), userId: new Types.ObjectId(manager.userId), role: 'network_manager' });
+    const ok = await request(app).post(`/api/v1/home-link/households/${hid}/gateways/enrollments`).set(auth(manager.token)).send({ gatewayName: 'y' });
+    expect(ok.status).toBe(201);
   });
 
   it('rejects replayed, tampered, skewed and unsigned requests', async () => {

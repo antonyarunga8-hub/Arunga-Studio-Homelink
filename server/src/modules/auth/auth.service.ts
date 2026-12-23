@@ -1,21 +1,25 @@
 import jwt from 'jsonwebtoken';
 import type { Types } from 'mongoose';
+import type { UserDto } from '@homelink/contracts';
 import type { Env } from '../../config/env';
 import { randomToken, sha256Hex } from '../../lib/crypto';
 import { unauthorized } from '../../lib/errors';
-import { RefreshToken, User, type UserDoc } from './auth.models';
+import { AuthToken, RefreshToken, User, type UserDoc } from './auth.models';
 
 const ISSUER = 'arungastudio-home-link';
 const AUDIENCE = 'home-link-api';
 
 export interface AccessClaims {
   sub: string;
+  /** User token version; bumping it revokes every access token. */
   tv: number;
+  /** Session (refresh-token family) id; revoking the session revokes its access tokens. */
+  sid?: string;
 }
 
-export function issueAccessToken(env: Env, user: Pick<UserDoc, '_id' | 'tokenVersion'>) {
+export function issueAccessToken(env: Env, user: Pick<UserDoc, '_id' | 'tokenVersion'>, sid: string) {
   const expiresAt = new Date(Date.now() + env.ACCESS_TOKEN_TTL_SEC * 1000);
-  const token = jwt.sign({ tv: user.tokenVersion ?? 0 } satisfies Omit<AccessClaims, 'sub'>, env.JWT_ACCESS_SECRET, {
+  const token = jwt.sign({ tv: user.tokenVersion ?? 0, sid }, env.JWT_ACCESS_SECRET, {
     algorithm: 'HS256',
     subject: String(user._id),
     issuer: ISSUER,
@@ -33,22 +37,29 @@ export function verifyAccessToken(env: Env, token: string): AccessClaims {
       audience: AUDIENCE,
     }) as jwt.JwtPayload;
     if (typeof claims.sub !== 'string' || typeof claims.tv !== 'number') throw unauthorized();
-    return { sub: claims.sub, tv: claims.tv };
+    if (claims.sid !== undefined && typeof claims.sid !== 'string') throw unauthorized();
+    return { sub: claims.sub, tv: claims.tv, sid: claims.sid };
   } catch {
     throw unauthorized('Invalid or expired access token');
   }
 }
 
+/** True while the session still has a usable (unrevoked, unexpired) refresh token. */
+export async function sessionIsActive(sid: string): Promise<boolean> {
+  return !!(await RefreshToken.exists({ family: sid, revokedAt: null, expiresAt: { $gt: new Date() } }));
+}
+
 export async function issueRefreshToken(env: Env, userId: Types.ObjectId, userAgent?: string, family?: string) {
   const token = randomToken(48);
+  const fam = family ?? randomToken(16);
   await RefreshToken.create({
     userId,
     tokenHash: sha256Hex(token),
-    family: family ?? randomToken(16),
+    family: fam,
     expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 86400_000),
     userAgent: userAgent?.slice(0, 300),
   });
-  return token;
+  return { token, family: fam };
 }
 
 /**
@@ -63,20 +74,46 @@ export async function rotateRefreshToken(env: Env, presented: string, userAgent?
     throw unauthorized('Session expired');
   }
   // Atomic claim prevents two concurrent refreshes both succeeding.
-  const claimed = await RefreshToken.findOneAndUpdate(
-    { _id: record._id, rotatedAt: null },
-    { rotatedAt: new Date() },
-  );
+  const claimed = await RefreshToken.findOneAndUpdate({ _id: record._id, rotatedAt: null }, { rotatedAt: new Date() });
   if (!claimed) throw unauthorized('Session expired');
 
   const user = await User.findById(record.userId);
   if (!user || user.status !== 'active') throw unauthorized('Session expired');
-  const refreshToken = await issueRefreshToken(env, user._id, userAgent, record.family);
-  return { user, refreshToken };
+  const refresh = await issueRefreshToken(env, user._id, userAgent, record.family);
+  return { user, refreshToken: refresh.token, family: refresh.family };
 }
 
 export async function revokeRefreshFamily(presented: string) {
   const record = await RefreshToken.findOne({ tokenHash: sha256Hex(presented) });
   if (record) await RefreshToken.updateMany({ family: record.family, revokedAt: null }, { revokedAt: new Date() });
   return record?.userId ?? null;
+}
+
+/** Creates a single-use token for password reset / email verification. Returns the raw token. */
+export async function createAuthToken(userId: Types.ObjectId, purpose: 'password_reset' | 'email_verify', ttlMs: number) {
+  // Only one outstanding token per purpose.
+  await AuthToken.deleteMany({ userId, purpose, usedAt: null });
+  const token = randomToken(32);
+  await AuthToken.create({ userId, purpose, tokenHash: sha256Hex(token), expiresAt: new Date(Date.now() + ttlMs) });
+  return token;
+}
+
+/** Atomically consumes a single-use token. Returns the user id, or null if invalid/used/expired. */
+export async function consumeAuthToken(token: string, purpose: 'password_reset' | 'email_verify') {
+  const doc = await AuthToken.findOneAndUpdate(
+    { tokenHash: sha256Hex(token), purpose, usedAt: null, expiresAt: { $gt: new Date() } },
+    { usedAt: new Date() },
+  );
+  return doc?.userId ?? null;
+}
+
+export function userDto(user: Pick<UserDoc, '_id' | 'email' | 'displayName' | 'emailVerifiedAt' | 'platformRole' | 'createdAt'>): UserDto {
+  return {
+    id: String(user._id),
+    email: user.email,
+    displayName: user.displayName,
+    emailVerified: !!user.emailVerifiedAt,
+    platformRole: (user.platformRole ?? 'none') as UserDto['platformRole'],
+    createdAt: (user.createdAt ?? new Date(0)).toISOString(),
+  };
 }

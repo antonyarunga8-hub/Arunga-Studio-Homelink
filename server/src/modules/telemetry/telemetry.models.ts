@@ -53,6 +53,12 @@ const networkDeviceSchema = new Schema(
     signalDbm: Number,
     online: { type: Boolean, default: false },
     label: { type: String, maxlength: 60 },
+    /** User-defined group such as "Living room" or "Kids". */
+    group: { type: String, maxlength: 40 },
+    /** Free-text note on whose device this is, entered by the household. Never inferred. */
+    ownerLabel: { type: String, maxlength: 40 },
+    /** When true, only roles with devices.read_identifiers can see this device. */
+    restricted: { type: Boolean, default: false },
     category: { type: String, enum: DEVICE_CATEGORIES, default: 'unknown' },
     categorySource: { type: String, enum: ['user', 'unclassified'], default: 'unclassified' },
     source: { type: String, enum: DATA_SOURCES, required: true },
@@ -63,6 +69,23 @@ const networkDeviceSchema = new Schema(
 );
 networkDeviceSchema.index({ gatewayId: 1, macKey: 1 }, { unique: true });
 networkDeviceSchema.index({ householdId: 1, online: -1, lastSeenAt: -1 });
+networkDeviceSchema.index({ householdId: 1, group: 1 });
 
 export type NetworkDeviceDoc = InferSchemaType<typeof networkDeviceSchema> & { _id: Types.ObjectId };
 export const NetworkDevice = model('NetworkDevice', networkDeviceSchema, 'networkDevices');
+
+/**
+ * Device connection history: discovered / online / offline transitions.
+ * Retained for the telemetry retention period (TTL index set at startup).
+ */
+const deviceEventSchema = new Schema({
+  householdId: { type: Schema.Types.ObjectId, required: true },
+  gatewayId: { type: Schema.Types.ObjectId, required: true },
+  deviceId: { type: Schema.Types.ObjectId, required: true },
+  type: { type: String, enum: ['discovered', 'online', 'offline'], required: true },
+  at: { type: Date, required: true },
+});
+deviceEventSchema.index({ deviceId: 1, at: -1 });
+deviceEventSchema.index({ householdId: 1, at: -1 });
+
+export const DeviceEvent = model('DeviceEvent', deviceEventSchema, 'deviceEvents');

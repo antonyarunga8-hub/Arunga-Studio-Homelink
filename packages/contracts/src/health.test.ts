@@ -43,9 +43,12 @@ describe('computeHealth', () => {
 });
 
 describe('rbac', () => {
-  it('only owners enroll and remove gateways', () => {
+  // Phase 2 matrix: owner/admin/network_manager pair gateways; only owner/admin remove them.
+  it('restricts gateway pairing and removal to managing roles', () => {
     expect(roleHas('owner', 'gateways.enroll')).toBe(true);
-    expect(roleHas('admin', 'gateways.enroll')).toBe(false);
+    expect(roleHas('network_manager', 'gateways.enroll')).toBe(true);
+    expect(roleHas('member', 'gateways.enroll')).toBe(false);
+    expect(roleHas('network_manager', 'gateways.remove')).toBe(false);
     expect(roleHas('member', 'gateways.remove')).toBe(false);
     expect(roleHas('viewer', 'devices.update')).toBe(false);
   });

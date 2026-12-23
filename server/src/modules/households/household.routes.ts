@@ -1,34 +1,91 @@
 import { Router } from 'express';
-import mongoose from 'mongoose';
+import mongoose, { type Types } from 'mongoose';
+import { z } from 'zod';
 import {
   computeHealth,
   createEnrollmentSchema,
   createHouseholdSchema,
-  paginationQuerySchema,
+  deleteHouseholdSchema,
+  deviceListQuerySchema,
+  gatewayUpdateSchema,
   roleHas,
   telemetryQuerySchema,
+  transferOwnershipSchema,
+  troubleshoot,
   updateDeviceSchema,
+  updateHouseholdSchema,
   TELEMETRY_STALE_AFTER_MS,
   type AuditEventDto,
+  type DiagnosticCheckResult,
   type EnrollmentDto,
   type HouseholdRole,
+  type IncidentDto,
+  type NetworkSummaryDto,
   type OverviewDto,
 } from '@homelink/contracts';
 import type { Env } from '../../config/env';
+import { aiProvider } from '../ai/provider';
 import { generateEnrollmentCode, sha256Hex } from '../../lib/crypto';
-import { notFound } from '../../lib/errors';
+import { badRequest, HttpError, notFound } from '../../lib/errors';
 import { requireHousehold } from '../../middleware/household-access';
 import { objectId, parse } from '../../middleware/validate';
 import { audit, AuditEvent } from '../audit/audit';
-import { deviceDto, gatewayDto, householdDto, telemetryPointDto } from '../dto';
+import { cancelOpenCommands, GatewayCommand } from '../commands/commands';
+import { deviceDto, gatewayDto, gatewayStatus, householdDto, telemetryPointDto } from '../dto';
 import { Gateway, GatewayEnrollment } from '../gateways/gateway.models';
-import { NetworkDevice, TelemetrySnapshot } from '../telemetry/telemetry.models';
+import { Incident } from '../monitoring/incidents';
+import { notify } from '../notifications/notifications';
+import { DeviceEvent, NetworkDevice, TelemetrySnapshot } from '../telemetry/telemetry.models';
+import { deleteHouseholdData } from './household.lifecycle';
 import { Household, Membership } from './household.models';
 
 const ENROLLMENT_TTL_MS = 15 * 60 * 1000;
 
+const auditQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    before: z.string().datetime({ offset: true }).optional(),
+    targetId: z.string().regex(/^[a-f0-9]{24}$/).optional(),
+    actionPrefix: z.string().regex(/^[a-z_.]{1,40}$/).optional(),
+  })
+  .strict();
+
+const summaryQuerySchema = z.object({ hours: z.coerce.number().int().min(1).max(24 * 30).default(24) }).strict();
+const incidentQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    before: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export function incidentDto(i: {
+  _id: Types.ObjectId;
+  gatewayId: Types.ObjectId;
+  kind: string;
+  startedAt: Date;
+  endedAt?: Date | null;
+  peakValue?: number | null;
+}): IncidentDto {
+  return {
+    id: String(i._id),
+    gatewayId: String(i.gatewayId),
+    kind: i.kind as IncidentDto['kind'],
+    startedAt: i.startedAt.toISOString(),
+    endedAt: i.endedAt ? i.endedAt.toISOString() : null,
+    durationSec: i.endedAt ? Math.round((i.endedAt.getTime() - i.startedAt.getTime()) / 1000) : null,
+    peakValue: i.peakValue ?? null,
+  };
+}
+
 export function householdRoutes(env: Env): Router {
   const r = Router();
+  const actor = (req: Express.Request) => ({
+    actorType: 'user' as const,
+    actorId: req.auth!.userId,
+    actorLabel: req.auth!.email,
+  });
 
   /* ---------- Households ---------- */
 
@@ -44,6 +101,8 @@ export function householdRoutes(env: Env): Router {
 
   r.post('/households', async (req, res) => {
     const input = parse(createHouseholdSchema, req.body);
+    const owned = await Household.countDocuments({ ownerId: req.auth!.userId, status: 'active' });
+    if (owned >= 10) throw new HttpError(409, 'limit_reached', 'You can own up to 10 households');
     const session = await mongoose.startSession();
     let household;
     try {
@@ -58,10 +117,8 @@ export function householdRoutes(env: Env): Router {
       await session.endSession();
     }
     await audit(req, {
+      ...actor(req),
       householdId: household._id,
-      actorType: 'user',
-      actorId: req.auth!.userId,
-      actorLabel: req.auth!.email,
       action: 'household.create',
       targetType: 'household',
       targetId: String(household._id),
@@ -75,17 +132,81 @@ export function householdRoutes(env: Env): Router {
     res.json(householdDto(h!, req.household!.role));
   });
 
-  /* ---------- Overview ---------- */
+  r.patch('/households/:householdId', requireHousehold('household.update'), async (req, res) => {
+    const input = parse(updateHouseholdSchema, req.body);
+    const h = await Household.findByIdAndUpdate(req.household!.id, input, { returnDocument: 'after' }).lean();
+    await audit(req, {
+      ...actor(req),
+      householdId: req.household!.id,
+      action: 'household.update',
+      targetType: 'household',
+      targetId: String(req.household!.id),
+      outcome: 'success',
+      metadata: { fields: Object.keys(input) },
+    });
+    res.json(householdDto(h!, req.household!.role));
+  });
+
+  r.delete('/households/:householdId', requireHousehold('household.delete'), async (req, res) => {
+    const input = parse(deleteHouseholdSchema, req.body ?? {});
+    if (input.confirmName.trim() !== req.household!.name) {
+      throw badRequest('Type the household name exactly to confirm deletion');
+    }
+    await deleteHouseholdData(req.household!.id);
+    await audit(req, {
+      ...actor(req),
+      householdId: req.household!.id,
+      action: 'household.delete',
+      targetType: 'household',
+      targetId: String(req.household!.id),
+      outcome: 'success',
+    });
+    res.status(204).end();
+  });
+
+  r.post('/households/:householdId/transfer-ownership', requireHousehold('household.transfer'), async (req, res) => {
+    const input = parse(transferOwnershipSchema, req.body);
+    if (input.confirmName.trim() !== req.household!.name) throw badRequest('Type the household name exactly to confirm');
+    const newOwnerId = objectId(input.newOwnerUserId);
+    if (String(newOwnerId) === String(req.auth!.userId)) throw badRequest('You already own this household');
+    const target = await Membership.findOne({ householdId: req.household!.id, userId: newOwnerId, status: 'active' });
+    if (!target) throw notFound('That person is not a member of this household');
+
+    // Order matters: promote first, then demote, so the household never has no owner.
+    await Membership.updateOne({ _id: target._id }, { role: 'owner' });
+    await Household.updateOne({ _id: req.household!.id }, { ownerId: newOwnerId });
+    await Membership.updateOne({ householdId: req.household!.id, userId: req.auth!.userId }, { role: 'admin' });
+    await audit(req, {
+      ...actor(req),
+      householdId: req.household!.id,
+      action: 'household.transfer_ownership',
+      targetType: 'user',
+      targetId: String(newOwnerId),
+      outcome: 'success',
+    });
+    await notify({
+      householdId: req.household!.id,
+      type: 'member.changed',
+      title: 'Household ownership transferred',
+      body: `${req.auth!.displayName} transferred ownership of ${req.household!.name}.`,
+      dedupeKey: `transfer:${req.household!.id}:${Date.now()}`,
+    });
+    res.status(204).end();
+  });
+
+  /* ---------- Overview & network monitoring ---------- */
 
   r.get('/households/:householdId/overview', requireHousehold('network.read'), async (req, res) => {
     const householdId = req.household!.id;
     const now = new Date();
+    const canSeeRestricted = roleHas(req.household!.role, 'devices.read_identifiers');
+    const deviceFilter = { householdId, ...(canSeeRestricted ? {} : { restricted: { $ne: true } }) };
     const [h, gateways, latest, total, online, anyDevice] = await Promise.all([
       Household.findById(householdId).lean(),
       Gateway.find({ householdId, revokedAt: null }).sort({ createdAt: 1 }).lean(),
       TelemetrySnapshot.findOne({ householdId }).sort({ observedAt: -1 }).lean(),
-      NetworkDevice.countDocuments({ householdId }),
-      NetworkDevice.countDocuments({ householdId, online: true }),
+      NetworkDevice.countDocuments(deviceFilter),
+      NetworkDevice.countDocuments({ ...deviceFilter, online: true }),
       NetworkDevice.findOne({ householdId }).sort({ lastSeenAt: -1 }).select('source').lean(),
     ]);
     const activeGatewayIds = new Set(gateways.map((g) => String(g._id)));
@@ -122,6 +243,102 @@ export function householdRoutes(env: Env): Router {
     res.json(body);
   });
 
+  r.get('/households/:householdId/network/summary', requireHousehold('network.read'), async (req, res) => {
+    const q = parse(summaryQuerySchema, req.query);
+    const householdId = req.household!.id;
+    const since = new Date(Date.now() - q.hours * 3600_000);
+    const activeGatewayIds = (await Gateway.find({ householdId, revokedAt: null }).select('_id').lean()).map((g) => g._id);
+    const [agg] = await TelemetrySnapshot.aggregate<{ reports: number; reachable: number; latencies: number[] }>([
+      { $match: { householdId, gatewayId: { $in: activeGatewayIds }, observedAt: { $gte: since } } },
+      {
+        $group: {
+          _id: null,
+          reports: { $sum: 1 },
+          reachable: { $sum: { $cond: ['$internet.reachable', 1, 0] } },
+          latencies: { $push: '$internet.medianLatencyMs' },
+        },
+      },
+    ]);
+    const [lastCheck, lastOk, openIncidents, incidents] = await Promise.all([
+      TelemetrySnapshot.findOne({ householdId, gatewayId: { $in: activeGatewayIds } }).sort({ observedAt: -1 }).select('observedAt').lean(),
+      TelemetrySnapshot.findOne({ householdId, gatewayId: { $in: activeGatewayIds }, 'internet.reachable': true })
+        .sort({ observedAt: -1 })
+        .select('observedAt')
+        .lean(),
+      Incident.countDocuments({ householdId, open: true }),
+      Incident.countDocuments({ householdId, startedAt: { $gte: since } }),
+    ]);
+    const lat = (agg?.latencies ?? []).filter((v): v is number => typeof v === 'number').sort((a, b) => a - b);
+    const body: NetworkSummaryDto = {
+      windowHours: q.hours,
+      reports: agg?.reports ?? 0,
+      reachableReports: agg?.reachable ?? 0,
+      availabilityPct: agg?.reports ? Math.round((agg.reachable / agg.reports) * 1000) / 10 : null,
+      medianLatencyMs: lat.length ? lat[Math.floor(lat.length / 2)]! : null,
+      lastCheckAt: lastCheck?.observedAt.toISOString() ?? null,
+      lastSuccessfulCheckAt: lastOk?.observedAt.toISOString() ?? null,
+      openIncidents,
+      incidents,
+    };
+    res.json(body);
+  });
+
+  r.get('/households/:householdId/incidents', requireHousehold('network.read'), async (req, res) => {
+    const q = parse(incidentQuerySchema, req.query);
+    const items = await Incident.find({
+      householdId: req.household!.id,
+      ...(q.before ? { startedAt: { $lt: new Date(q.before) } } : {}),
+    })
+      .sort({ startedAt: -1 })
+      .limit(q.limit)
+      .lean();
+    const dtos = items.map(incidentDto);
+    res.json({ items: dtos, nextBefore: dtos.length === q.limit ? dtos[dtos.length - 1]!.startedAt : null });
+  });
+
+  r.get('/households/:householdId/troubleshoot', requireHousehold('network.read'), async (req, res) => {
+    const householdId = req.household!.id;
+    const now = new Date();
+    const gateway = await Gateway.findOne({ householdId, revokedAt: null }).sort({ lastSeenAt: -1 }).lean();
+    const latest = gateway ? await TelemetrySnapshot.findOne({ gatewayId: gateway._id }).sort({ observedAt: -1 }).lean() : null;
+    const hourAgo = new Date(now.getTime() - 3600_000);
+    const [hour] = gateway
+      ? await TelemetrySnapshot.aggregate<{ reports: number; reachable: number }>([
+          { $match: { gatewayId: gateway._id, observedAt: { $gte: hourAgo } } },
+          { $group: { _id: null, reports: { $sum: 1 }, reachable: { $sum: { $cond: ['$internet.reachable', 1, 0] } } } },
+        ])
+      : [];
+    const lastDiag = gateway
+      ? await GatewayCommand.findOne({ gatewayId: gateway._id, type: 'diagnostics.run', status: { $in: ['succeeded', 'failed'] } })
+          .sort({ completedAt: -1 })
+          .lean()
+      : null;
+    const report = troubleshoot({
+      now,
+      gateway: gateway
+        ? { status: gatewayStatus(gateway, now), lastSeenAt: gateway.lastSeenAt?.toISOString() ?? null, isDevelopment: gateway.kind === 'development' }
+        : null,
+      latest: latest
+        ? {
+            observedAt: latest.observedAt.toISOString(),
+            internetReachable: !!latest.internet?.reachable,
+            packetLossPct: latest.internet?.packetLossPct ?? 0,
+            medianLatencyMs: latest.internet?.medianLatencyMs ?? null,
+            dnsOk: !!latest.internet?.dns?.ok,
+            dnsLatencyMs: latest.internet?.dns?.latencyMs ?? null,
+            isStale: now.getTime() - latest.observedAt.getTime() > TELEMETRY_STALE_AFTER_MS,
+          }
+        : null,
+      lastHour: { reports: hour?.reports ?? 0, reachableReports: hour?.reachable ?? 0 },
+      diagnostics:
+        lastDiag?.result && Array.isArray((lastDiag.result as { checks?: unknown }).checks)
+          ? { completedAt: lastDiag.completedAt!.toISOString(), checks: (lastDiag.result as { checks: DiagnosticCheckResult[] }).checks }
+          : null,
+    });
+    const ai = aiProvider();
+    res.json({ report, ai: { available: ai.available, provider: ai.name, reason: ai.unavailableReason } });
+  });
+
   /* ---------- Gateways ---------- */
 
   r.get('/households/:householdId/gateways', requireHousehold('gateways.read'), async (req, res) => {
@@ -141,8 +358,22 @@ export function householdRoutes(env: Env): Router {
     res.json(gatewayDto(g));
   });
 
+  r.patch('/households/:householdId/gateways/:gatewayId', requireHousehold('gateways.manage'), async (req, res) => {
+    const input = parse(gatewayUpdateSchema, req.body);
+    const g = await Gateway.findOneAndUpdate(
+      { _id: objectId(req.params.gatewayId), householdId: req.household!.id, revokedAt: null },
+      { name: input.name },
+      { returnDocument: 'after' },
+    ).lean();
+    if (!g) throw notFound('Gateway not found');
+    await audit(req, { ...actor(req), householdId: req.household!.id, action: 'gateway.rename', targetType: 'gateway', targetId: String(g._id), outcome: 'success', metadata: { name: input.name } });
+    res.json(gatewayDto(g));
+  });
+
   r.post('/households/:householdId/gateways/enrollments', requireHousehold('gateways.enroll'), async (req, res) => {
     const input = parse(createEnrollmentSchema, req.body);
+    const pending = await GatewayEnrollment.countDocuments({ householdId: req.household!.id, usedAt: null, expiresAt: { $gt: new Date() } });
+    if (pending >= 5) throw new HttpError(429, 'too_many_codes', 'Several pairing codes are still active. Use one or wait for them to expire.');
     const code = generateEnrollmentCode();
     const expiresAt = new Date(Date.now() + ENROLLMENT_TTL_MS);
     const enrollment = await GatewayEnrollment.create({
@@ -153,10 +384,8 @@ export function householdRoutes(env: Env): Router {
       expiresAt,
     });
     await audit(req, {
+      ...actor(req),
       householdId: req.household!.id,
-      actorType: 'user',
-      actorId: req.auth!.userId,
-      actorLabel: req.auth!.email,
       action: 'gateway.enrollment.create',
       targetType: 'enrollment',
       targetId: String(enrollment._id),
@@ -176,16 +405,24 @@ export function householdRoutes(env: Env): Router {
     ).lean();
     if (!g) throw notFound('Gateway not found');
     await NetworkDevice.updateMany({ gatewayId, householdId: req.household!.id }, { online: false });
+    await cancelOpenCommands(gatewayId, 'Gateway was removed');
+    await Incident.updateMany({ gatewayId, open: true }, { endedAt: new Date(), $unset: { open: '' } });
     await audit(req, {
+      ...actor(req),
       householdId: req.household!.id,
-      actorType: 'user',
-      actorId: req.auth!.userId,
-      actorLabel: req.auth!.email,
       action: 'gateway.revoke',
       targetType: 'gateway',
       targetId: String(gatewayId),
       outcome: 'success',
       metadata: { name: g.name, keyFingerprint: g.keyFingerprint },
+    });
+    await notify({
+      householdId: req.household!.id,
+      type: 'security.gateway',
+      title: 'Gateway removed',
+      body: `${req.auth!.displayName} removed ${g.name}. Its key can no longer send data.`,
+      link: `/h/${req.household!.id}/gateways`,
+      dedupeKey: `revoke:${gatewayId}`,
     });
     res.json(gatewayDto(g));
   });
@@ -193,35 +430,63 @@ export function householdRoutes(env: Env): Router {
   /* ---------- Devices ---------- */
 
   r.get('/households/:householdId/devices', requireHousehold('devices.read'), async (req, res) => {
+    const q = parse(deviceListQuerySchema, req.query);
     const canSeeIds = roleHas(req.household!.role, 'devices.read_identifiers');
-    const devices = await NetworkDevice.find({ householdId: req.household!.id })
-      .sort({ online: -1, lastSeenAt: -1 })
-      .limit(1000)
-      .lean();
-    res.json({ items: devices.map((d) => deviceDto(d, canSeeIds)) });
+    const filter: Record<string, unknown> = { householdId: req.household!.id };
+    if (!canSeeIds) filter.restricted = { $ne: true };
+    if (q.online) filter.online = q.online === 'true';
+    if (q.gatewayId) filter.gatewayId = objectId(q.gatewayId);
+    if (q.category) filter.category = q.category;
+    if (q.group) filter.group = q.group;
+    if (q.q) {
+      const rx = new RegExp(escapeRegex(q.q), 'i');
+      const or: Record<string, unknown>[] = [{ label: rx }, { hostname: rx }, { ipv4: rx }, { group: rx }, { ownerLabel: rx }];
+      // Only people allowed to see identifiers may search by them.
+      if (canSeeIds) or.push({ mac: rx });
+      filter.$or = or;
+    }
+    const devices = await NetworkDevice.find(filter).sort({ online: -1, lastSeenAt: -1 }).limit(1000).lean();
+    const groups = await NetworkDevice.distinct('group', { householdId: req.household!.id, group: { $type: 'string' } });
+    res.json({ items: devices.map((d) => deviceDto(d, canSeeIds)), groups });
+  });
+
+  r.get('/households/:householdId/devices/:deviceId', requireHousehold('devices.read'), async (req, res) => {
+    const canSeeIds = roleHas(req.household!.role, 'devices.read_identifiers');
+    const d = await NetworkDevice.findOne({
+      _id: objectId(req.params.deviceId),
+      householdId: req.household!.id,
+      ...(canSeeIds ? {} : { restricted: { $ne: true } }),
+    }).lean();
+    if (!d) throw notFound('Device not found');
+    const events = await DeviceEvent.find({ deviceId: d._id, householdId: req.household!.id }).sort({ at: -1 }).limit(50).lean();
+    res.json({
+      device: deviceDto(d, canSeeIds),
+      events: events.map((e) => ({ type: e.type, at: e.at.toISOString() })),
+    });
   });
 
   r.patch('/households/:householdId/devices/:deviceId', requireHousehold('devices.update'), async (req, res) => {
     const input = parse(updateDeviceSchema, req.body);
-    const update: Record<string, unknown> = {};
+    const set: Record<string, unknown> = {};
     const unset: Record<string, ''> = {};
-    if (input.label === null) unset.label = '';
-    else if (input.label !== undefined) update.label = input.label;
+    for (const key of ['label', 'group', 'ownerLabel'] as const) {
+      if (input[key] === null) unset[key] = '';
+      else if (input[key] !== undefined) set[key] = input[key];
+    }
+    if (input.restricted !== undefined) set.restricted = input.restricted;
     if (input.category !== undefined) {
-      update.category = input.category;
-      update.categorySource = input.category === 'unknown' ? 'unclassified' : 'user';
+      set.category = input.category;
+      set.categorySource = input.category === 'unknown' ? 'unclassified' : 'user';
     }
     const d = await NetworkDevice.findOneAndUpdate(
       { _id: objectId(req.params.deviceId), householdId: req.household!.id },
-      { $set: update, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
+      { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
       { returnDocument: 'after' },
     ).lean();
     if (!d) throw notFound('Device not found');
     await audit(req, {
+      ...actor(req),
       householdId: req.household!.id,
-      actorType: 'user',
-      actorId: req.auth!.userId,
-      actorLabel: req.auth!.email,
       action: 'device.update',
       targetType: 'device',
       targetId: String(d._id),
@@ -245,10 +510,12 @@ export function householdRoutes(env: Env): Router {
   /* ---------- Audit ---------- */
 
   r.get('/households/:householdId/audit', requireHousehold('audit.read'), async (req, res) => {
-    const q = parse(paginationQuerySchema, req.query);
+    const q = parse(auditQuerySchema, req.query);
     const events = await AuditEvent.find({
       householdId: req.household!.id,
       ...(q.before ? { at: { $lt: new Date(q.before) } } : {}),
+      ...(q.targetId ? { targetId: q.targetId } : {}),
+      ...(q.actionPrefix ? { action: new RegExp(`^${escapeRegex(q.actionPrefix)}`) } : {}),
     })
       .sort({ at: -1 })
       .limit(q.limit)

@@ -57,6 +57,13 @@ export const GATEWAY_CAPABILITIES = [
   'diagnostics.connectivity',
   'diagnostics.dns',
   'diagnostics.latency',
+  'diagnostics.gateway',
+  /** Agent polls for and executes allowlisted commands (see commands.ts). */
+  'commands.v1',
+  'agent.restart',
+  'keys.rotate',
+  /** Agent buffers reports on disk while offline and replays them later. */
+  'telemetry.buffer',
 ] as const;
 export type GatewayCapability = (typeof GATEWAY_CAPABILITIES)[number];
 
@@ -150,6 +157,37 @@ export const heartbeatSchema = z
   .object({
     agentVersion: z.string().min(1).max(32),
     uptimeSec: z.number().int().min(0).optional(),
+    /** Reports currently waiting in the agent's offline buffer. */
+    bufferedReports: z.number().int().min(0).max(100_000).optional(),
+    capabilities: z.array(z.enum(GATEWAY_CAPABILITIES)).max(GATEWAY_CAPABILITIES.length).optional(),
   })
   .strict();
 export type Heartbeat = z.infer<typeof heartbeatSchema>;
+
+
+export const heartbeatResponseSchema = z.object({
+  ok: z.literal(true),
+  serverTime: z.string(),
+  /** Number of commands waiting for this gateway; the agent polls when > 0. */
+  pendingCommands: z.number().int().min(0),
+  latestAgentVersion: z.string().nullable(),
+});
+export type HeartbeatResponse = z.infer<typeof heartbeatResponseSchema>;
+
+/**
+ * Key rotation. Signed (as usual) with the CURRENT key; the body also carries
+ * a proof signature made with the NEW key over
+ * `HL1-ROTATE\n<gatewayId>\n<newPublicKey>\n<timestamp header>` so the server
+ * knows the gateway holds the new private key.
+ */
+export const keyRotateSchema = z
+  .object({
+    newPublicKey: base64Key,
+    proof: z.string().min(80).max(100),
+  })
+  .strict();
+export type KeyRotateRequest = z.infer<typeof keyRotateSchema>;
+
+export function keyRotationProofString(gatewayId: string, newPublicKey: string, timestamp: string): string {
+  return ['HL1-ROTATE', gatewayId, newPublicKey, timestamp].join('\n');
+}

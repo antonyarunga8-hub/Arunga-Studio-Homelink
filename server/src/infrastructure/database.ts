@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
-import { TelemetrySnapshot } from '../modules/telemetry/telemetry.models';
+import { AuditEvent } from '../modules/audit/audit';
+import { DeviceEvent, TelemetrySnapshot } from '../modules/telemetry/telemetry.models';
 import { logger } from './logger';
 
 export async function connectDatabase(uri: string) {
@@ -8,24 +9,30 @@ export async function connectDatabase(uri: string) {
   logger.info({ host: mongoose.connection.host }, 'connected to MongoDB');
 }
 
-/** Creates or updates the telemetry TTL index to match the configured retention. */
-export async function ensureRetentionIndexes(telemetryRetentionDays: number) {
-  const coll = TelemetrySnapshot.collection;
-  const expireAfterSeconds = telemetryRetentionDays * 86400;
-  const name = 'telemetry_retention_ttl';
+/** Creates or updates a TTL index so retention follows configuration on every start. */
+interface TtlCollection {
+  collectionName: string;
+  createIndex(spec: Record<string, 1>, options: { name: string; expireAfterSeconds: number }): Promise<unknown>;
+}
+
+async function ensureTtl(coll: TtlCollection, field: string, name: string, expireAfterSeconds: number) {
   try {
-    await coll.createIndex({ receivedAt: 1 }, { name, expireAfterSeconds });
+    await coll.createIndex({ [field]: 1 }, { name, expireAfterSeconds });
   } catch (err) {
     const code = (err as { codeName?: string }).codeName;
     if (code === 'IndexOptionsConflict' || code === 'IndexKeySpecsConflict') {
-      await mongoose.connection.db!.command({
-        collMod: coll.collectionName,
-        index: { name, expireAfterSeconds },
-      });
+      await mongoose.connection.db!.command({ collMod: coll.collectionName, index: { name, expireAfterSeconds } });
     } else {
       throw err;
     }
   }
+}
+
+export async function ensureRetentionIndexes(telemetryRetentionDays: number, auditRetentionDays = 365) {
+  const telemetry = telemetryRetentionDays * 86400;
+  await ensureTtl(TelemetrySnapshot.collection, 'receivedAt', 'telemetry_retention_ttl', telemetry);
+  await ensureTtl(DeviceEvent.collection, 'at', 'device_event_retention_ttl', telemetry);
+  await ensureTtl(AuditEvent.collection, 'at', 'audit_retention_ttl', auditRetentionDays * 86400);
 }
 
 export async function disconnectDatabase() {

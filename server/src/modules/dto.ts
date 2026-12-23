@@ -10,6 +10,7 @@ import {
   type TelemetryPointDto,
 } from '@homelink/contracts';
 import type { GatewayDoc } from './gateways/gateway.models';
+import { isOlderVersion } from './gateways/versions';
 import type { HouseholdDoc } from './households/household.models';
 import type { NetworkDeviceDoc, TelemetrySnapshotDoc } from './telemetry/telemetry.models';
 
@@ -52,7 +53,22 @@ export function gatewayDto(g: GatewayDoc, now = new Date()): GatewayDto {
     lastSeenAt: iso(g.lastSeenAt),
     lastTelemetryAt: iso(g.lastTelemetryAt),
     createdAt: g.createdAt.toISOString(),
+    keyRotatedAt: iso(g.keyRotatedAt),
+    bufferedReports: g.bufferedReports ?? null,
+    updateAvailable: !!latestAgentVersion && !!g.agentVersion && isOlderVersion(g.agentVersion, latestAgentVersion),
+    revokedAt: iso(g.revokedAt),
   };
+}
+
+let latestAgentVersion: string | undefined;
+export function configureLatestAgentVersion(v: string | undefined) {
+  latestAgentVersion = v;
+}
+
+/** Second-lowest bit of the first octet set = locally administered (often randomised). */
+export function isLocallyAdministered(mac: string): boolean {
+  const first = Number.parseInt(mac.slice(0, 2), 16);
+  return Number.isFinite(first) && (first & 0x02) === 0x02;
 }
 
 export function maskMac(mac: string): string {
@@ -78,6 +94,11 @@ export function deviceDto(d: NetworkDeviceDoc, canSeeIdentifiers: boolean): Devi
     category: d.category as DeviceDto['category'],
     categorySource: d.categorySource as DeviceDto['categorySource'],
     source: d.source as DeviceDto['source'],
+    identity: d.source === 'simulated' ? 'simulated' : d.label ? 'labelled' : 'discovered',
+    group: d.group ?? null,
+    ownerLabel: d.ownerLabel ?? null,
+    restricted: !!d.restricted,
+    randomizedMac: isLocallyAdministered(d.mac),
     firstSeenAt: d.firstSeenAt.toISOString(),
     lastSeenAt: d.lastSeenAt.toISOString(),
   };
