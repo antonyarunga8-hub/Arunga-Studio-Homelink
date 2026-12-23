@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { DEVICE_CATEGORIES, type DeviceDto } from '@homelink/contracts';
 import { Badge, Button, EmptyState, ErrorState, Glass, LoadingState, PageHeader, StatusDot, cx } from '../components/ui';
 import { CATEGORY_LABELS, dateTime, relativeTime } from '../lib/format';
-import { useDevices, useHouseholds, useUpdateDevice } from '../lib/queries';
+import { useDevice, useDevices, useHouseholds, useUpdateDevice } from '../lib/queries';
 
 type Filter = 'all' | 'online' | 'offline' | 'unnamed';
 
@@ -19,9 +19,12 @@ export function DevicesPage() {
   const devices = useDevices(householdId);
   const household = useHouseholds().data?.find((h) => h.id === householdId);
   const canEdit = household?.permissions.includes('devices.update') ?? false;
+  const canSeeIds = household?.permissions.includes('devices.read_identifiers') ?? false;
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
-  const [selected, setSelected] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const selected = params.get('device');
+  const setSelected = (id: string) => setParams({ device: id }, { replace: true });
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -30,7 +33,7 @@ export function DevicesPage() {
       if (filter === 'offline' && d.online) return false;
       if (filter === 'unnamed' && d.label) return false;
       if (!q) return true;
-      return [d.displayName, d.hostname, d.ipv4, d.mac].some((v) => v?.toLowerCase().includes(q));
+      return [d.displayName, d.hostname, d.ipv4, d.group, d.ownerLabel, d.macMasked ? null : d.mac].some((v) => v?.toLowerCase().includes(q));
     });
   }, [devices.data, query, filter]);
 
@@ -87,7 +90,11 @@ export function DevicesPage() {
                     >
                       <StatusDot tone={d.online ? 'ok' : 'neutral'} label={d.online ? 'Online' : 'Offline'} />
                       <span className="min-w-0">
-                        <span className="block truncate font-medium">{d.displayName}</span>
+                        <span className="flex items-center gap-2 truncate font-medium">
+                          {d.displayName}
+                          {d.restricted && <Badge tone="warn">Private</Badge>}
+                          {d.group && <span className="text-xs font-normal text-muted">{d.group}</span>}
+                        </span>
                         <span className="block truncate font-mono text-xs text-muted">
                           {d.ipv4 ?? 'no IP'} · {d.mac}
                         </span>
@@ -103,7 +110,7 @@ export function DevicesPage() {
               {list.length === 0 && <li className="py-6 text-center text-sm text-muted">No devices match.</li>}
             </ul>
           </Glass>
-          {active ? <DeviceDetail key={active.id} device={active} householdId={householdId} canEdit={canEdit} /> : (
+          {active ? <DeviceDetail key={active.id} device={active} householdId={householdId} canEdit={canEdit} canRestrict={canSeeIds} /> : (
             <Glass className="hidden p-6 text-sm text-muted xl:block">Select a device to see its details.</Glass>
           )}
         </div>
@@ -112,11 +119,26 @@ export function DevicesPage() {
   );
 }
 
-function DeviceDetail({ device, householdId, canEdit }: { device: DeviceDto; householdId: string; canEdit: boolean }) {
+const IDENTITY_TEXT: Record<DeviceDto['identity'], string> = {
+  simulated: 'Simulated development device — not a real device on your network.',
+  labelled: 'Named by someone in your household.',
+  discovered: 'Only what the router reported. Home Link does not guess who owns it.',
+};
+
+function DeviceDetail({ device, householdId, canEdit, canRestrict }: { device: DeviceDto; householdId: string; canEdit: boolean; canRestrict: boolean }) {
   const update = useUpdateDevice(householdId);
+  const detail = useDevice(householdId, device.id);
   const [label, setLabel] = useState(device.label ?? '');
   const [category, setCategory] = useState(device.category);
-  const dirty = label.trim() !== (device.label ?? '') || category !== device.category;
+  const [group, setGroup] = useState(device.group ?? '');
+  const [ownerLabel, setOwnerLabel] = useState(device.ownerLabel ?? '');
+  const [restricted, setRestricted] = useState(device.restricted);
+  const dirty =
+    label.trim() !== (device.label ?? '') ||
+    category !== device.category ||
+    group.trim() !== (device.group ?? '') ||
+    ownerLabel.trim() !== (device.ownerLabel ?? '') ||
+    restricted !== device.restricted;
 
   return (
     <Glass className="p-6" aria-labelledby="device-title">
@@ -147,7 +169,45 @@ function DeviceDetail({ device, householdId, canEdit }: { device: DeviceDto; hou
         <dd>{dateTime(device.firstSeenAt)}</dd>
         <dt className="text-muted">Data source</dt>
         <dd className="capitalize">{device.source.replace(/_/g, ' ')}</dd>
+        <dt className="text-muted">Identity</dt>
+        <dd>{IDENTITY_TEXT[device.identity]}</dd>
+        {device.group && (
+          <>
+            <dt className="text-muted">Group</dt>
+            <dd>{device.group}</dd>
+          </>
+        )}
+        {device.ownerLabel && (
+          <>
+            <dt className="text-muted">Belongs to</dt>
+            <dd>{device.ownerLabel}</dd>
+          </>
+        )}
       </dl>
+      {device.randomizedMac && (
+        <p className="mt-3 text-xs text-muted">
+          This device uses a private (randomised) Wi-Fi address, common on phones. It may appear as a new device if that address changes.
+        </p>
+      )}
+      <div className="mt-5">
+        <p className="eyebrow mb-2">Recent connection history</p>
+        {detail.isPending ? (
+          <p className="text-sm text-muted">Loading…</p>
+        ) : detail.isError ? (
+          <p className="text-sm text-bad">Could not load history.</p>
+        ) : detail.data.events.length === 0 ? (
+          <p className="text-sm text-muted">No changes recorded yet.</p>
+        ) : (
+          <ol className="grid gap-1 text-sm">
+            {detail.data.events.slice(0, 12).map((e) => (
+              <li key={e.at + e.type} className="flex justify-between gap-3">
+                <span>{e.type === 'discovered' ? 'First seen' : e.type === 'online' ? 'Came online' : 'Went offline'}</span>
+                <time className="text-muted" dateTime={e.at}>{dateTime(e.at)}</time>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
       <p className="mt-4 text-xs text-muted">
         Home Link does not guess what a device is from its MAC address. Name and categorise it yourself.
       </p>
@@ -157,7 +217,14 @@ function DeviceDetail({ device, householdId, canEdit }: { device: DeviceDto; hou
           className="mt-6 grid gap-3 border-t border-line/10 pt-5"
           onSubmit={(e) => {
             e.preventDefault();
-            update.mutate({ id: device.id, label: label.trim() ? label.trim() : null, category });
+            update.mutate({
+              id: device.id,
+              label: label.trim() ? label.trim() : null,
+              category,
+              group: group.trim() ? group.trim() : null,
+              ownerLabel: ownerLabel.trim() ? ownerLabel.trim() : null,
+              ...(canRestrict ? { restricted } : {}),
+            });
           }}
         >
           <label className="text-sm font-medium" htmlFor="device-label">
@@ -186,6 +253,23 @@ function DeviceDetail({ device, householdId, canEdit }: { device: DeviceDto; hou
               </option>
             ))}
           </select>
+          <label className="text-sm font-medium" htmlFor="device-group">
+            Group
+          </label>
+          <input id="device-group" value={group} maxLength={40} onChange={(e) => setGroup(e.target.value)} placeholder="e.g. Kids, Office, Guests" className="min-h-[44px] rounded-xl border border-line/20 bg-surface/5 px-3.5 text-sm text-ink" />
+          <label className="text-sm font-medium" htmlFor="device-owner">
+            Belongs to (optional)
+          </label>
+          <input id="device-owner" value={ownerLabel} maxLength={40} onChange={(e) => setOwnerLabel(e.target.value)} placeholder="A name you choose" className="min-h-[44px] rounded-xl border border-line/20 bg-surface/5 px-3.5 text-sm text-ink" />
+          {canRestrict && (
+            <label className="flex items-start gap-3 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[rgb(var(--accent))]" checked={restricted} onChange={(e) => setRestricted(e.target.checked)} />
+              <span>
+                <span className="block font-medium">Private device</span>
+                <span className="block text-muted">Hide it from members and guests. Owners, administrators and network managers still see it.</span>
+              </span>
+            </label>
+          )}
           {update.isError && <p role="alert" className="text-sm text-bad">{update.error.message}</p>}
           {update.isSuccess && !dirty && <p role="status" className="text-sm text-ok">Saved.</p>}
           <Button type="submit" disabled={!dirty} busy={update.isPending}>

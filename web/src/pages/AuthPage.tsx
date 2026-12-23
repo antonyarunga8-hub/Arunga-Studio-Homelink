@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { loginSchema, registerSchema, type LoginInput, type RegisterInput } from '@homelink/contracts';
 import { useAuth } from '../lib/auth';
 import { ApiRequestError } from '../lib/api';
 import { Wordmark } from '../components/Logo';
 import { Button, Glass, Input } from '../components/ui';
 
-function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
+export function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
     <div className="mx-auto grid min-h-dvh max-w-6xl items-center gap-10 px-4 py-10 md:grid-cols-[1.1fr_1fr] md:px-8">
       <section className="hidden md:block">
@@ -40,13 +40,34 @@ function errorText(err: unknown) {
   return 'Something went wrong. Please try again.';
 }
 
+/** Only same-app paths are accepted as a post-login destination (no open redirects). */
+function safeFrom(state: unknown): string {
+  const from = (state as { from?: unknown } | null)?.from;
+  return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : '/';
+}
+
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [formError, setFormError] = useState<string | null>(null);
+  const [expired] = useState(() => {
+    try {
+      const v = sessionStorage.getItem('hl_session_expired') === '1';
+      sessionStorage.removeItem('hl_session_expired');
+      return v;
+    } catch {
+      return false;
+    }
+  });
   const { register, handleSubmit, formState } = useForm<LoginInput>({ resolver: zodResolver(loginSchema) });
   return (
     <Shell title="Sign in" subtitle="Welcome back to Home Link.">
+      {expired && (
+        <p role="status" className="mb-4 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-sm">
+          Your session ended. Please sign in again.
+        </p>
+      )}
       <form
         noValidate
         className="grid gap-4"
@@ -54,7 +75,7 @@ export function LoginPage() {
           setFormError(null);
           try {
             await login(v);
-            navigate('/');
+            navigate(safeFrom(location.state), { replace: true });
           } catch (e) {
             setFormError(errorText(e));
           }
@@ -70,9 +91,12 @@ export function LoginPage() {
         <Button type="submit" busy={formState.isSubmitting}>
           Sign in
         </Button>
+        <Link className="text-sm font-medium text-accent underline-offset-4 hover:underline" to="/forgot-password">
+          Forgot your password?
+        </Link>
         <p className="text-sm text-muted">
           New to Home Link?{' '}
-          <Link className="font-medium text-accent underline-offset-4 hover:underline" to="/register">
+          <Link className="font-medium text-accent underline-offset-4 hover:underline" to="/register" state={location.state}>
             Create an account
           </Link>
         </p>
@@ -84,6 +108,7 @@ export function LoginPage() {
 export function RegisterPage() {
   const { register: signUp } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [formError, setFormError] = useState<string | null>(null);
   const { register, handleSubmit, formState } = useForm<RegisterInput>({ resolver: zodResolver(registerSchema) });
   return (
@@ -95,7 +120,7 @@ export function RegisterPage() {
           setFormError(null);
           try {
             await signUp(v);
-            navigate('/');
+            navigate(safeFrom(location.state), { replace: true });
           } catch (e) {
             setFormError(errorText(e));
           }

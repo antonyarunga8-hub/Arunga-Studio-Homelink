@@ -133,3 +133,13 @@ describe('troubleshooting engine (rules-v1)', () => {
     expect(r.limitations[0]).toMatch(/simulated/);
   });
 });
+
+describe('household time zones', () => {
+  it('accepts IANA zones and rejects junk', async () => {
+    const { updateHouseholdSchema } = await import('./api');
+    expect(updateHouseholdSchema.safeParse({ timezone: 'Africa/Nairobi' }).success).toBe(true);
+    expect(updateHouseholdSchema.safeParse({ timezone: 'UTC' }).success).toBe(true);
+    expect(updateHouseholdSchema.safeParse({ timezone: 'Mars/Olympus' }).success).toBe(false);
+    expect(updateHouseholdSchema.safeParse({ timezone: '<script>' }).success).toBe(false);
+  });
+});

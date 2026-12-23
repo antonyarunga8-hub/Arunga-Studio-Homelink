@@ -48,6 +48,9 @@ export function OnboardingPage() {
             Continue to gateway pairing
           </Button>
         </form>
+        <p className="mt-5 border-t border-line/10 pt-4 text-sm text-muted">
+          Joining someone else's household? Open the invitation link they sent you instead.
+        </p>
       </Glass>
     </div>
   );

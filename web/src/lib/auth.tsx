@@ -10,6 +10,10 @@ interface AuthState {
   register(input: RegisterInput): Promise<void>;
   logout(): Promise<void>;
   logoutEverywhere(): Promise<void>;
+  /** Re-reads the profile (after a name change or email verification). */
+  refreshUser(): Promise<void>;
+  /** Clears local session state without calling the server (e.g. after account deletion). */
+  signOutLocally(): void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -27,7 +31,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   useEffect(() => {
-    setSessionLostHandler(signedOut);
+    setSessionLostHandler(() => {
+      try {
+        sessionStorage.setItem('hl_session_expired', '1');
+      } catch {
+        /* ignore */
+      }
+      signedOut();
+    });
     // Restore a session from the httpOnly refresh cookie, if any.
     void refreshSession().then((s) => {
       if (s) {
@@ -57,6 +68,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await api('/api/v1/auth/sessions/revoke-all', { method: 'POST' });
         signedOut();
       },
+      refreshUser: async () => {
+        const r = await api<{ user: UserDto }>('/api/v1/auth/me');
+        setUser(r.user);
+      },
+      signOutLocally: signedOut,
     }),
     [status, user, signedOut],
   );

@@ -50,6 +50,29 @@ const auditQuerySchema = z
   })
   .strict();
 
+const MAX_TELEMETRY_SCAN = 20_000;
+
+type Snapshot = { observedAt: Date; internet?: { reachable?: boolean | null; medianLatencyMs?: number | null } | null };
+export function downsample<T extends Snapshot>(points: T[], limit: number): T[] {
+  if (points.length <= limit) return points;
+  const t0 = points[0]!.observedAt.getTime();
+  const span = Math.max(1, points[points.length - 1]!.observedAt.getTime() - t0 + 1);
+  const buckets: T[][] = Array.from({ length: limit }, () => []);
+  for (const p of points) buckets[Math.min(limit - 1, Math.floor(((p.observedAt.getTime() - t0) / span) * limit))]!.push(p);
+  const out: T[] = [];
+  for (const b of buckets) {
+    if (b.length === 0) continue;
+    const down = b.find((p) => p.internet?.reachable === false);
+    if (down) {
+      out.push(down);
+      continue;
+    }
+    const sorted = [...b].sort((a, c) => (a.internet?.medianLatencyMs ?? 0) - (c.internet?.medianLatencyMs ?? 0));
+    out.push(sorted[Math.floor(sorted.length / 2)]!);
+  }
+  return out;
+}
+
 const summaryQuerySchema = z.object({ hours: z.coerce.number().int().min(1).max(24 * 30).default(24) }).strict();
 const incidentQuerySchema = z
   .object({
@@ -503,8 +526,18 @@ export function householdRoutes(env: Env): Router {
     const since = new Date(Date.now() - q.hours * 3600_000);
     const filter: Record<string, unknown> = { householdId: req.household!.id, observedAt: { $gte: since } };
     if (q.gatewayId) filter.gatewayId = objectId(q.gatewayId);
-    const points = await TelemetrySnapshot.find(filter).sort({ observedAt: -1 }).limit(q.limit).lean();
-    res.json({ items: points.reverse().map(telemetryPointDto) });
+    // Cover the WHOLE window: when there are more reports than `limit`, split
+    // the window into `limit` time buckets and keep one representative per
+    // bucket (an unreachable report if the bucket has one, so outages are never
+    // hidden; otherwise the report with the bucket's median latency).
+    // Newest first so that, if the scan cap is hit, it is the oldest part of the window that is cut (reported as `truncated`).
+    const newestFirst = await TelemetrySnapshot.find(filter).select('-internet.probes').sort({ observedAt: -1 }).limit(MAX_TELEMETRY_SCAN).lean();
+    const points = newestFirst.reverse();
+    res.json({
+      items: downsample(points, q.limit).map(telemetryPointDto),
+      sampled: points.length > q.limit,
+      truncated: points.length === MAX_TELEMETRY_SCAN,
+    });
   });
 
   /* ---------- Audit ---------- */

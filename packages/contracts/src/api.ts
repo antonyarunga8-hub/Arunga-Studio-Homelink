@@ -30,7 +30,7 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export const createHouseholdSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
-    timezone: z.string().trim().min(1).max(64).default('Africa/Nairobi'),
+    timezone: z.string().trim().min(1).max(64).refine(isValidTimeZone, { message: 'Unknown time zone' }).default('Africa/Nairobi'),
   })
   .strict();
 export type CreateHouseholdInput = z.infer<typeof createHouseholdSchema>;
@@ -285,10 +285,26 @@ export interface SessionDto {
 
 /* ---------- Household management ---------- */
 
+/** True for IANA zone names the runtime knows, e.g. "Africa/Nairobi". */
+export function isValidTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$|^UTC$/.test(tz);
+  } catch {
+    return false;
+  }
+}
+
 export const updateHouseholdSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
-    timezone: z.string().trim().min(1).max(64).optional(),
+    timezone: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .refine(isValidTimeZone, { message: 'Unknown time zone' })
+      .optional(),
   })
   .strict()
   .refine((v) => v.name !== undefined || v.timezone !== undefined, { message: 'Nothing to update' });

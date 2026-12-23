@@ -593,3 +593,20 @@ describe('operations', () => {
     expect(ready.body.database).toBe('up');
   });
 });
+
+describe('telemetry history downsampling', () => {
+  it('covers the whole window and never hides an outage', async () => {
+    const { downsample } = await import('../src/modules/households/household.routes');
+    const start = Date.UTC(2026, 0, 1);
+    const pts = Array.from({ length: 1440 }, (_, i) => ({
+      observedAt: new Date(start + i * 60_000),
+      internet: { reachable: i !== 700, medianLatencyMs: 20 + (i % 7) },
+    }));
+    const out = downsample(pts, 200);
+    expect(out.length).toBeLessThanOrEqual(200);
+    expect(out[0]!.observedAt.getTime()).toBeLessThan(start + 10 * 60_000);
+    expect(out[out.length - 1]!.observedAt.getTime()).toBeGreaterThan(start + 1430 * 60_000);
+    expect(out.some((p) => p.internet.reachable === false)).toBe(true);
+    expect(downsample(pts.slice(0, 50), 200)).toHaveLength(50);
+  });
+});

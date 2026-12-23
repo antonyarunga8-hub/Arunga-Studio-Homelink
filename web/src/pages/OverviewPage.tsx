@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import type { GatewayDto } from '@homelink/contracts';
 import { HealthRing } from '../components/HealthRing';
 import { LatencyChart } from '../components/LatencyChart';
-import { Badge, Button, DevDataBanner, EmptyState, ErrorState, Glass, LoadingState, PageHeader, StatusDot } from '../components/ui';
+import { Badge, ButtonLink, DevDataBanner, EmptyState, ErrorState, Glass, LoadingState, PageHeader, StatusDot } from '../components/ui';
 import { duration, ms, relativeTime } from '../lib/format';
 import { useOverview, useTelemetry } from '../lib/queries';
 
@@ -37,9 +37,7 @@ export function OverviewPage() {
           title="No gateway connected yet"
           action={
             canPair ? (
-              <Link to="gateways?pair=1">
-                <Button>Pair a gateway</Button>
-              </Link>
+              <ButtonLink to="gateways?pair=1">Pair a gateway</ButtonLink>
             ) : undefined
           }
         >

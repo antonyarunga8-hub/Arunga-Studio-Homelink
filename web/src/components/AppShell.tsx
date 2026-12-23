@@ -1,25 +1,49 @@
-import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
+import { ROLE_LABELS, type Permission } from '@homelink/contracts';
 import { useAuth } from '../lib/auth';
-import { useHouseholds } from '../lib/queries';
+import { useHouseholds, useNotifications } from '../lib/queries';
 import { useTheme } from '../lib/theme';
 import { Wordmark } from './Logo';
 import { cx } from './ui';
 
-const NAV = [
+const NAV: { to: string; label: string; end?: boolean; needs?: Permission }[] = [
   { to: '', label: 'Overview', end: true },
-  { to: 'devices', label: 'Devices' },
-  { to: 'gateways', label: 'Gateways' },
-  { to: 'activity', label: 'Activity' },
+  { to: 'network', label: 'Network history', needs: 'network.read' },
+  { to: 'diagnostics', label: 'Diagnostics', needs: 'network.read' },
+  { to: 'devices', label: 'Devices', needs: 'devices.read' },
+  { to: 'gateways', label: 'Gateways', needs: 'gateways.read' },
+  { to: 'members', label: 'Members', needs: 'members.read' },
+  { to: 'notifications', label: 'Notifications' },
+  { to: 'activity', label: 'Activity', needs: 'audit.read' },
   { to: 'settings', label: 'Settings' },
 ];
 
+function useOnline() {
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+  return online;
+}
+
 export function AppShell() {
+  const online = useOnline();
   const { householdId = '' } = useParams();
   const households = useHouseholds();
   const { user, logout } = useAuth();
   const { theme, toggle } = useTheme();
   const navigate = useNavigate();
   const current = households.data?.find((h) => h.id === householdId);
+  const unread = useNotifications(householdId, true).data?.unread ?? 0;
+  const nav = NAV.filter((n) => !n.needs || current?.permissions.includes(n.needs));
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[1400px] flex-col gap-4 px-4 py-4 md:flex-row md:gap-6 md:px-6 md:py-6">
@@ -46,12 +70,12 @@ export function AppShell() {
               ))}
             </select>
             {current && <p className="mt-1.5 text-xs text-muted">
-                Your role: <span className="capitalize">{current.role}</span>
+                Your role: {ROLE_LABELS[current.role]}
               </p>}
           </div>
         )}
         <nav aria-label="Household" className="-mx-1 flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <NavLink
               key={n.label}
               to={n.to}
@@ -64,13 +88,23 @@ export function AppShell() {
               }
             >
               {n.label}
+              {n.to === 'notifications' && unread > 0 && (
+                <span className="ml-auto rounded-full bg-accent px-1.5 text-xs font-semibold text-white" aria-label={`${unread} unread`}>
+                  {unread > 99 ? '99+' : unread}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto hidden flex-col gap-2 border-t border-line/10 pt-4 text-sm md:flex">
-          <p className="truncate text-muted" title={user?.email}>
-            {user?.displayName}
-          </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/10 pt-3 text-sm md:mt-auto md:flex-col md:items-start md:pt-4">
+          <Link to="account" className="truncate text-muted hover:text-ink" title={user?.email}>
+            {user?.displayName} · Account
+          </Link>
+          {user && user.platformRole !== 'none' && (
+            <Link to="/admin" className="text-muted hover:text-ink">
+              Platform admin
+            </Link>
+          )}
           <div className="flex gap-2">
             <button onClick={toggle} className="rounded-lg px-2 py-1.5 text-muted hover:bg-surface/10 hover:text-ink" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}>
               {theme === 'dark' ? 'Light' : 'Dark'} theme
@@ -82,6 +116,11 @@ export function AppShell() {
         </div>
       </aside>
       <main id="main" className="min-w-0 flex-1 animate-rise" tabIndex={-1}>
+        {!online && (
+          <div role="status" className="mb-4 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
+            You are offline. Showing the last data loaded; it will refresh when your connection returns.
+          </div>
+        )}
         <Outlet />
       </main>
     </div>
