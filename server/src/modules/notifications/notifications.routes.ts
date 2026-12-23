@@ -8,7 +8,7 @@ import { objectId, parse } from '../../middleware/validate';
 import { Membership } from '../households/household.models';
 import { Notification, notificationDto, NotificationPreference } from './notifications';
 
-const listQuery = z
+export const notificationListQuery = z
   .object({
     householdId: z.string().regex(/^[a-f0-9]{24}$/).optional(),
     unread: z.enum(['true', 'false']).optional(),
@@ -17,7 +17,7 @@ const listQuery = z
   })
   .strict();
 
-const readAllBody = z.object({ householdId: z.string().regex(/^[a-f0-9]{24}$/).optional() }).strict();
+export const readAllBody = z.object({ householdId: z.string().regex(/^[a-f0-9]{24}$/).optional() }).strict();
 
 export function notificationRoutes(): Router {
   const r = Router();
@@ -28,7 +28,7 @@ export function notificationRoutes(): Router {
   }
 
   r.get('/notifications', async (req, res) => {
-    const q = parse(listQuery, req.query);
+    const q = parse(notificationListQuery, req.query);
     const ids = await activeHouseholdIds(req.auth!.userId);
     const householdFilter = q.householdId ? ids.filter((id) => String(id) === q.householdId) : ids;
     const filter = {

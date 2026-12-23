@@ -8,7 +8,7 @@ import { logger } from './infrastructure/logger';
 async function main() {
   const env = loadEnv();
   await connectDatabase(env.MONGODB_URI);
-  await ensureRetentionIndexes(env.TELEMETRY_RETENTION_DAYS, env.AUDIT_RETENTION_DAYS);
+  await ensureRetentionIndexes(env.TELEMETRY_RETENTION_DAYS, env.AUDIT_RETENTION_DAYS, env.DEVICE_RETENTION_DAYS);
   const app = createApp(env);
   registerBackgroundJobs();
   if (env.JOBS_ENABLED) startJobs();

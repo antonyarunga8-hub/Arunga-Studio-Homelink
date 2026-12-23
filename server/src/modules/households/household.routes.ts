@@ -41,7 +41,7 @@ import { Household, Membership } from './household.models';
 
 const ENROLLMENT_TTL_MS = 15 * 60 * 1000;
 
-const auditQuerySchema = z
+export const auditQuerySchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
     before: z.string().datetime({ offset: true }).optional(),
@@ -73,8 +73,8 @@ export function downsample<T extends Snapshot>(points: T[], limit: number): T[] 
   return out;
 }
 
-const summaryQuerySchema = z.object({ hours: z.coerce.number().int().min(1).max(24 * 30).default(24) }).strict();
-const incidentQuerySchema = z
+export const summaryQuerySchema = z.object({ hours: z.coerce.number().int().min(1).max(24 * 30).default(24) }).strict();
+export const incidentQuerySchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(25),
     before: z.string().datetime({ offset: true }).optional(),

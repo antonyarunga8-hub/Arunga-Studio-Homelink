@@ -44,6 +44,7 @@ const envSchema = z
     LOGIN_LOCKOUT_THRESHOLD: z.coerce.number().int().min(3).max(50).default(10),
     LOGIN_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
     AUDIT_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(365),
+    DEVICE_RETENTION_DAYS: z.coerce.number().int().min(7).max(730).default(90),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {

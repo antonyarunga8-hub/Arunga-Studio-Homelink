@@ -34,6 +34,9 @@ function PairingPanel({ householdId, onClose }: { householdId: string; onClose: 
           }}
         >
           <Input label="Gateway name" name="gatewayName" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+          <p className="text-sm text-muted">
+            Once paired, members of this household can see the devices on this network, including devices used by other people at home. Let them know, and use Home Link only on networks you are responsible for.
+          </p>
           {create.isError && <p role="alert" className="text-sm text-bad">{create.error.message}</p>}
           <div className="flex gap-3">
             <Button type="submit" busy={create.isPending} disabled={!name.trim()}>

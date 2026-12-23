@@ -96,6 +96,7 @@ export function adminRoutes(env: Env): Router {
         latestAgentVersion: env.LATEST_AGENT_VERSION ?? null,
         telemetryRetentionDays: env.TELEMETRY_RETENTION_DAYS,
         auditRetentionDays: env.AUDIT_RETENTION_DAYS,
+        deviceRetentionDays: env.DEVICE_RETENTION_DAYS,
         jobsEnabled: env.JOBS_ENABLED,
         paymentsEnabled: false,
       },

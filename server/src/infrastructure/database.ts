@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { AuditEvent } from '../modules/audit/audit';
-import { DeviceEvent, TelemetrySnapshot } from '../modules/telemetry/telemetry.models';
+import { DeviceEvent, NetworkDevice, TelemetrySnapshot } from '../modules/telemetry/telemetry.models';
 import { logger } from './logger';
 
 export async function connectDatabase(uri: string) {
@@ -28,8 +28,10 @@ async function ensureTtl(coll: TtlCollection, field: string, name: string, expir
   }
 }
 
-export async function ensureRetentionIndexes(telemetryRetentionDays: number, auditRetentionDays = 365) {
+export async function ensureRetentionIndexes(telemetryRetentionDays: number, auditRetentionDays = 365, deviceRetentionDays = 90) {
   const telemetry = telemetryRetentionDays * 86400;
+  // Devices not seen for this long are forgotten (names and labels included).
+  await ensureTtl(NetworkDevice.collection, 'lastSeenAt', 'device_retention_ttl', deviceRetentionDays * 86400);
   await ensureTtl(TelemetrySnapshot.collection, 'receivedAt', 'telemetry_retention_ttl', telemetry);
   await ensureTtl(DeviceEvent.collection, 'at', 'device_event_retention_ttl', telemetry);
   await ensureTtl(AuditEvent.collection, 'at', 'audit_retention_ttl', auditRetentionDays * 86400);
