@@ -2,31 +2,109 @@ package agent
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/antonyarunga8-hub/Arunga-Studio-Homelink/gateway/internal/adapters"
+	"github.com/antonyarunga8-hub/Arunga-Studio-Homelink/gateway/internal/buffer"
 	"github.com/antonyarunga8-hub/Arunga-Studio-Homelink/gateway/internal/diagnostics"
+	"github.com/antonyarunga8-hub/Arunga-Studio-Homelink/gateway/internal/identity"
 	"github.com/antonyarunga8-hub/Arunga-Studio-Homelink/gateway/internal/protocol"
 	"github.com/antonyarunga8-hub/Arunga-Studio-Homelink/gateway/internal/transport"
 )
 
+// fakeSender is an in-memory stand-in for the cloud used only for unit-test
+// isolation. It is not a hardware or network verification.
 type fakeSender struct {
-	telemetry []protocol.Telemetry
-	failWith  error
+	mu         sync.Mutex
+	telemetry  []protocol.Telemetry
+	raw        [][]byte
+	results    map[string]protocol.CommandResult
+	commands   []protocol.CommandEnvelope
+	failWith   error
+	pending    int
+	acceptKey  ed25519.PublicKey // when set, heartbeats signed by other keys are 401
+	currentKey ed25519.PrivateKey
+	rotated    ed25519.PrivateKey
 }
 
-func (f *fakeSender) Heartbeat(context.Context, protocol.Heartbeat) error { return f.failWith }
-func (f *fakeSender) SendTelemetry(_ context.Context, t protocol.Telemetry) error {
+func (f *fakeSender) check() error {
 	if f.failWith != nil {
 		return f.failWith
 	}
+	if f.acceptKey != nil && f.currentKey != nil && !f.currentKey.Public().(ed25519.PublicKey).Equal(f.acceptKey) {
+		return &transport.APIError{Status: 401, Code: "unauthorized"}
+	}
+	return nil
+}
+
+func (f *fakeSender) Heartbeat(context.Context, protocol.Heartbeat) (*protocol.HeartbeatResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(); err != nil {
+		return nil, err
+	}
+	return &protocol.HeartbeatResponse{OK: true, PendingCommands: f.pending}, nil
+}
+func (f *fakeSender) SendTelemetry(_ context.Context, t protocol.Telemetry) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(); err != nil {
+		return err
+	}
 	f.telemetry = append(f.telemetry, t)
 	return nil
+}
+func (f *fakeSender) SendRawTelemetry(_ context.Context, b []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(); err != nil {
+		return err
+	}
+	f.raw = append(f.raw, b)
+	return nil
+}
+func (f *fakeSender) PollCommands(context.Context) ([]protocol.CommandEnvelope, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(); err != nil {
+		return nil, err
+	}
+	out := f.commands
+	f.commands = nil
+	f.pending = 0
+	return out, nil
+}
+func (f *fakeSender) SendCommandResult(_ context.Context, id string, r protocol.CommandResult) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.results == nil {
+		f.results = map[string]protocol.CommandResult{}
+	}
+	f.results[id] = r
+	return nil
+}
+func (f *fakeSender) RotateKey(_ context.Context, k ed25519.PrivateKey) (*protocol.KeyRotateResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.check(); err != nil {
+		return nil, err
+	}
+	f.rotated = k
+	f.acceptKey = k.Public().(ed25519.PublicKey)
+	return &protocol.KeyRotateResponse{OK: true, KeyFingerprint: "fp"}, nil
+}
+func (f *fakeSender) SetPrivateKey(k ed25519.PrivateKey) {
+	f.mu.Lock()
+	f.currentKey = k
+	f.mu.Unlock()
 }
 
 func offlineDiagnostics() *diagnostics.Runner {
@@ -45,6 +123,7 @@ func newAgent(s Sender) *Agent {
 		Log:               slog.New(slog.NewTextHandler(io.Discard, nil)),
 		HeartbeatInterval: time.Minute,
 		TelemetryInterval: time.Minute,
+		CommandInterval:   time.Minute,
 		Now:               time.Now,
 	}
 }
@@ -81,12 +160,141 @@ func TestRunStopsWhenRevoked(t *testing.T) {
 	}
 }
 
-func TestBackoffIsBounded(t *testing.T) {
+func TestBackoffIsBoundedAndJittered(t *testing.T) {
 	d := time.Duration(0)
 	for i := 0; i < 20; i++ {
 		d = nextBackoff(d)
+		if d <= 0 || d > 5*time.Minute {
+			t.Fatalf("backoff out of range: %v", d)
+		}
 	}
-	if d != 5*time.Minute {
-		t.Fatalf("backoff = %v", d)
+	if d < 150*time.Second {
+		t.Fatalf("backoff should approach the cap, got %v", d)
+	}
+	first := nextBackoff(0)
+	if first < 2500*time.Millisecond || first > 5*time.Second {
+		t.Fatalf("first backoff = %v", first)
+	}
+}
+
+func TestOfflineReportsAreBufferedAndReplayed(t *testing.T) {
+	buf, err := buffer.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &fakeSender{failWith: errors.New("network down")}
+	a := newAgent(s)
+	a.Buffer = buf
+	for i := 0; i < 3; i++ {
+		if _, err := a.sendTelemetry(context.Background()); err == nil {
+			t.Fatal("expected failure while offline")
+		}
+	}
+	if buf.Len() != 3 {
+		t.Fatalf("want 3 buffered, got %d", buf.Len())
+	}
+	s.failWith = nil
+	a.drainBuffer(context.Background())
+	if buf.Len() != 0 || len(s.raw) != 3 {
+		t.Fatalf("replay: buffered=%d sent=%d", buf.Len(), len(s.raw))
+	}
+	var tel protocol.Telemetry
+	if err := json.Unmarshal(s.raw[0], &tel); err != nil || tel.ObservedAt == "" {
+		t.Fatalf("replayed report not intact: %v", err)
+	}
+}
+
+func TestRejectedReportsAreNotBuffered(t *testing.T) {
+	buf, _ := buffer.New(t.TempDir())
+	s := &fakeSender{failWith: &transport.APIError{Status: 400, Code: "invalid_request"}}
+	a := newAgent(s)
+	a.Buffer = buf
+	_, _ = a.sendTelemetry(context.Background())
+	if buf.Len() != 0 {
+		t.Fatal("a report the server rejected must not be buffered for retry")
+	}
+}
+
+func TestPollExecutesCommandsAndReportsResults(t *testing.T) {
+	s := &fakeSender{commands: []protocol.CommandEnvelope{
+		{ID: "aaaaaaaaaaaaaaaaaaaaaaaa", Type: "agent.version", Params: json.RawMessage(`{}`), ExpiresAt: time.Now().Add(time.Minute).Format(time.RFC3339Nano), TimeoutSec: 10},
+		{ID: "bbbbbbbbbbbbbbbbbbbbbbbb", Type: "shell.exec", Params: json.RawMessage(`{"cmd":"rm -rf /"}`), ExpiresAt: time.Now().Add(time.Minute).Format(time.RFC3339Nano), TimeoutSec: 10},
+	}}
+	if err := newAgent(s).pollCommands(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.results["aaaaaaaaaaaaaaaaaaaaaaaa"].Status != "succeeded" {
+		t.Fatalf("agent.version: %+v", s.results["aaaaaaaaaaaaaaaaaaaaaaaa"])
+	}
+	if s.results["bbbbbbbbbbbbbbbbbbbbbbbb"].Status != "rejected" {
+		t.Fatalf("unknown command must be rejected: %+v", s.results["bbbbbbbbbbbbbbbbbbbbbbbb"])
+	}
+}
+
+func TestRestartCommandStopsRunWithErrRestart(t *testing.T) {
+	s := &fakeSender{pending: 1, commands: []protocol.CommandEnvelope{
+		{ID: "cccccccccccccccccccccccc", Type: "agent.restart", Params: json.RawMessage(`{}`), ExpiresAt: time.Now().Add(time.Minute).Format(time.RFC3339Nano), TimeoutSec: 30},
+	}}
+	a := newAgent(s)
+	a.HeartbeatInterval = 200 * time.Millisecond // heartbeat soon after telemetry
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := a.Run(ctx); !errors.Is(err, ErrRestart) {
+		t.Fatalf("want ErrRestart, got %v", err)
+	}
+	if s.results["cccccccccccccccccccccccc"].Status != "succeeded" {
+		t.Fatal("restart result must be reported before restarting")
+	}
+}
+
+func TestKeyRotationSwitchesKeyAndPersists(t *testing.T) {
+	dir := t.TempDir()
+	id, _ := identity.LoadOrCreate(dir)
+	_ = id.SaveRecord(identity.Record{GatewayID: "g", Kind: "development", KeyCreatedAt: time.Now().Add(-40 * 24 * time.Hour)})
+	s := &fakeSender{}
+	a := newAgent(s)
+	a.Identity = id
+	a.RotateKeyAfter = 30 * 24 * time.Hour
+	oldPub := id.PublicKeyBase64()
+	a.maybeRotateKey(context.Background())
+	if s.rotated == nil || id.PublicKeyBase64() == oldPub || id.PendingKey != nil {
+		t.Fatal("key was not rotated")
+	}
+	reloaded, _ := identity.LoadOrCreate(dir)
+	if reloaded.PublicKeyBase64() != id.PublicKeyBase64() || reloaded.PendingKey != nil {
+		t.Fatal("rotated key not persisted")
+	}
+	if time.Since(reloaded.Record.KeyCreatedAt) > time.Minute {
+		t.Fatal("key age not reset")
+	}
+}
+
+func TestInterruptedRotationRecoversToKeyTheCloudAccepts(t *testing.T) {
+	dir := t.TempDir()
+	id, _ := identity.LoadOrCreate(dir)
+	_ = id.SaveRecord(identity.Record{GatewayID: "g", Kind: "development"})
+	pending, _ := id.BeginRotation()
+
+	// Case 1: the cloud already switched to the pending key (power failed after the server committed).
+	s := &fakeSender{acceptKey: pending.Public().(ed25519.PublicKey), currentKey: id.PrivateKey}
+	a := newAgent(s)
+	a.Identity = id
+	if err := a.RecoverRotation(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if id.PendingKey != nil || !id.PrivateKey.Equal(pending) {
+		t.Fatal("should have committed the pending key")
+	}
+
+	// Case 2: the cloud never saw the new key.
+	next, _ := id.BeginRotation()
+	s2 := &fakeSender{acceptKey: id.PrivateKey.Public().(ed25519.PublicKey), currentKey: id.PrivateKey}
+	a2 := newAgent(s2)
+	a2.Identity = id
+	if err := a2.RecoverRotation(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if id.PendingKey != nil || id.PrivateKey.Equal(next) {
+		t.Fatal("should have discarded the unconfirmed key")
 	}
 }

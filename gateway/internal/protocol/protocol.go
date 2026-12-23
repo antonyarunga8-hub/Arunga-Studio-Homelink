@@ -6,6 +6,7 @@ package protocol
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 )
 
@@ -55,8 +56,66 @@ type EnrollResponse struct {
 }
 
 type Heartbeat struct {
-	AgentVersion string  `json:"agentVersion"`
-	UptimeSec    *uint64 `json:"uptimeSec,omitempty"`
+	AgentVersion    string   `json:"agentVersion"`
+	UptimeSec       *uint64  `json:"uptimeSec,omitempty"`
+	BufferedReports *int     `json:"bufferedReports,omitempty"`
+	Capabilities    []string `json:"capabilities,omitempty"`
+}
+
+type HeartbeatResponse struct {
+	OK                 bool    `json:"ok"`
+	ServerTime         string  `json:"serverTime"`
+	PendingCommands    int     `json:"pendingCommands"`
+	LatestAgentVersion *string `json:"latestAgentVersion"`
+}
+
+// CommandEnvelope is one allowlisted command delivered by the cloud.
+// The agent re-validates Type and Params against its own allowlist.
+type CommandEnvelope struct {
+	ID         string          `json:"id"`
+	Type       string          `json:"type"`
+	Params     json.RawMessage `json:"params"`
+	IssuedAt   string          `json:"issuedAt"`
+	ExpiresAt  string          `json:"expiresAt"`
+	TimeoutSec int             `json:"timeoutSec"`
+}
+
+type CommandPollResponse struct {
+	Items []CommandEnvelope `json:"items"`
+}
+
+// CommandResult status is one of succeeded, failed, rejected.
+type CommandResult struct {
+	Status string `json:"status"`
+	Result any    `json:"result,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// DiagnosticCheck mirrors diagnosticCheckResultSchema in contracts/commands.ts.
+type DiagnosticCheck struct {
+	Check         string   `json:"check"`
+	Outcome       string   `json:"outcome"` // pass | fail | unsupported
+	Target        string   `json:"target,omitempty"`
+	LatencyMs     *float64 `json:"latencyMs,omitempty"`
+	PacketLossPct *float64 `json:"packetLossPct,omitempty"`
+	Detail        string   `json:"detail"`
+	MeasuredAt    string   `json:"measuredAt"`
+}
+
+type KeyRotateRequest struct {
+	NewPublicKey string `json:"newPublicKey"`
+	Proof        string `json:"proof"`
+}
+
+type KeyRotateResponse struct {
+	OK             bool   `json:"ok"`
+	KeyFingerprint string `json:"keyFingerprint"`
+	RotatedAt      string `json:"rotatedAt"`
+}
+
+// KeyRotationProofString is signed with the NEW key to prove possession.
+func KeyRotationProofString(gatewayID, newPublicKey, timestamp string) string {
+	return strings.Join([]string{"HL1-ROTATE", gatewayID, newPublicKey, timestamp}, "\n")
 }
 
 type Probe struct {

@@ -58,7 +58,7 @@ func NewOpenWrt() *OpenWrt {
 func (o *OpenWrt) Kind() string { return "openwrt" }
 
 func (o *OpenWrt) Capabilities() []string {
-	return []string{"network.read", "devices.read", "wifi.stations.read", "diagnostics.connectivity", "diagnostics.dns", "diagnostics.latency"}
+	return []string{"network.read", "devices.read", "wifi.stations.read", "diagnostics.connectivity", "diagnostics.dns", "diagnostics.latency", "diagnostics.gateway"}
 }
 
 func (o *OpenWrt) GatewayStats(_ context.Context) protocol.GatewayStats { return ReadProcStats(o.FS) }

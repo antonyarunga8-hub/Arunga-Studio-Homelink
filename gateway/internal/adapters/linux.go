@@ -35,7 +35,7 @@ func NewLinux(lan []string) *Linux { return &Linux{FS: osFS{}, LANInterfaces: la
 func (l *Linux) Kind() string { return "linux" }
 
 func (l *Linux) Capabilities() []string {
-	return []string{"network.read", "devices.read", "diagnostics.connectivity", "diagnostics.dns", "diagnostics.latency"}
+	return []string{"network.read", "devices.read", "diagnostics.connectivity", "diagnostics.dns", "diagnostics.latency", "diagnostics.gateway"}
 }
 
 func (l *Linux) GatewayStats(_ context.Context) protocol.GatewayStats {
