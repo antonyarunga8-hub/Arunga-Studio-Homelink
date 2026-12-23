@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ArungaStudio Home Link design tokens (RGB triplets for Tailwind alpha support). */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: 8 20 38; /* #081426 deep navy */
+  --bg-2: 16 43 80; /* #102B50 navy blue */
+  --surface: 168 213 255; /* glass tint, used at low alpha */
+  --ink: 244 247 252; /* #F4F7FC */
+  --muted: 168 186 210;
+  --line: 168 213 255;
+  --accent: 40 123 250; /* #287BFA */
+  --ok: 13 155 145; /* #0D9B91 */
+  --warn: 240 180 60;
+  --bad: 240 96 96;
+  --shadow: 0 0 0;
+  --glass-alpha: 0.06;
+  --line-alpha: 0.14;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: 244 247 252;
+  --bg-2: 223 235 250;
+  --surface: 255 255 255;
+  --ink: 8 20 38;
+  --muted: 70 88 115;
+  --line: 16 43 80;
+  --accent: 28 104 224; /* darker electric blue for AA contrast on light */
+  --ok: 10 125 117;
+  --warn: 170 110 0;
+  --bad: 196 48 48;
+  --shadow: 16 43 80;
+  --glass-alpha: 0.62;
+  --line-alpha: 0.12;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply font-sans text-ink antialiased;
+    min-height: 100dvh;
+    background-color: rgb(var(--bg));
+    background-image:
+      radial-gradient(60rem 40rem at 85% -10%, rgb(var(--accent) / 0.16), transparent 60%),
+      radial-gradient(40rem 30rem at -10% 110%, rgb(var(--ok) / 0.12), transparent 60%),
+      linear-gradient(180deg, rgb(var(--bg)), rgb(var(--bg-2) / 0.6));
+    background-attachment: fixed;
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+    border-radius: 0.5rem;
+  }
+  ::selection {
+    background: rgb(var(--accent) / 0.35);
+  }
+}
+
+@layer components {
+  .glass {
+    background: rgb(var(--surface) / var(--glass-alpha));
+    border: 1px solid rgb(var(--line) / var(--line-alpha));
+    @apply rounded-glass shadow-glass;
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+  }
+  .eyebrow {
+    @apply text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-muted;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Solid fallback where backdrop-filter is unsupported or transparency is reduced. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: rgb(var(--bg-2) / 0.92);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgb(var(--bg-2) / 0.95);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-rise {
+  animation: rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}

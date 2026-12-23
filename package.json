@@ -1,0 +1,22 @@
+{
+  "name": "arungastudio-home-link",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ArungaStudio Home Link — secure home network monitoring and authorised gateway management.",
+  "workspaces": [
+    "packages/contracts",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20.11"
+  }
+}

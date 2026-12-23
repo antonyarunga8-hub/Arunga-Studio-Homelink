@@ -1,0 +1,310 @@
+openapi: 3.1.0
+info:
+  title: ArungaStudio Home Link API
+  version: 0.1.0
+  description: |
+    Implemented endpoints of the v0.1.0 vertical slice. Validation schemas are defined
+    in packages/contracts (Zod) and are the source of truth; this file mirrors them.
+servers:
+  - url: http://localhost:4000
+    description: Local development
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+    gatewaySignature:
+      type: apiKey
+      in: header
+      name: X-HL-Signature
+      description: HL1 Ed25519 signature; also requires X-HL-Gateway-Id, X-HL-Timestamp, X-HL-Nonce.
+  parameters:
+    Client: { name: X-HL-Client, in: header, required: true, schema: { type: string, enum: [web, native] } }
+    HouseholdId: { name: householdId, in: path, required: true, schema: { type: string, pattern: '^[a-f0-9]{24}$' } }
+    GatewayId: { name: gatewayId, in: path, required: true, schema: { type: string, pattern: '^[a-f0-9]{24}$' } }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            requestId: { type: string }
+            details: {}
+    User:
+      type: object
+      properties: { id: { type: string }, email: { type: string }, displayName: { type: string } }
+    AuthResponse:
+      type: object
+      required: [user, accessToken, accessTokenExpiresAt]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        accessToken: { type: string }
+        accessTokenExpiresAt: { type: string, format: date-time }
+        refreshToken: { type: string, description: native clients only }
+    Household:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        timezone: { type: string }
+        role: { type: string, enum: [owner, admin, member, viewer] }
+        permissions: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+    Gateway:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [openwrt, linux, development] }
+        isDevelopment: { type: boolean }
+        status: { type: string, enum: [pending, online, stale, offline, revoked] }
+        agentVersion: { type: [string, 'null'] }
+        platform: { type: [string, 'null'] }
+        capabilities: { type: array, items: { type: string } }
+        keyFingerprint: { type: [string, 'null'] }
+        lastSeenAt: { type: [string, 'null'], format: date-time }
+        lastTelemetryAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+    Device:
+      type: object
+      properties:
+        id: { type: string }
+        gatewayId: { type: string }
+        displayName: { type: string }
+        label: { type: [string, 'null'] }
+        hostname: { type: [string, 'null'] }
+        mac: { type: string }
+        macMasked: { type: boolean }
+        ipv4: { type: [string, 'null'] }
+        connection: { type: string, enum: [wifi, ethernet, unknown] }
+        band: { type: [string, 'null'] }
+        signalDbm: { type: [integer, 'null'] }
+        online: { type: boolean }
+        category: { type: string }
+        categorySource: { type: string, enum: [user, unclassified] }
+        source: { type: string, enum: [measured, reported_by_router, simulated] }
+        firstSeenAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+    TelemetryPoint:
+      type: object
+      properties:
+        observedAt: { type: string, format: date-time }
+        receivedAt: { type: string, format: date-time }
+        gatewayId: { type: string }
+        internetReachable: { type: boolean }
+        medianLatencyMs: { type: [number, 'null'] }
+        packetLossPct: { type: number }
+        dnsOk: { type: boolean }
+        dnsLatencyMs: { type: [number, 'null'] }
+        deviceCount: { type: integer }
+        onlineDeviceCount: { type: integer }
+        devicesSource: { type: string }
+    Probe:
+      type: object
+      additionalProperties: false
+      required: [target, ok]
+      properties:
+        target: { type: string, maxLength: 253 }
+        ok: { type: boolean }
+        latencyMs: { type: number, minimum: 0, maximum: 60000 }
+        error: { type: string, maxLength: 200 }
+    Telemetry:
+      type: object
+      additionalProperties: false
+      required: [observedAt, gateway, internet, devices]
+      properties:
+        observedAt: { type: string, format: date-time }
+        gateway:
+          type: object
+          additionalProperties: false
+          required: [source]
+          properties:
+            uptimeSec: { type: integer, minimum: 0 }
+            load1: { type: number, minimum: 0 }
+            memoryUsedPct: { type: number, minimum: 0, maximum: 100 }
+            source: { type: string, enum: [measured, reported_by_router, simulated] }
+        internet:
+          type: object
+          additionalProperties: false
+          required: [reachable, dns, probes, packetLossPct, source]
+          properties:
+            reachable: { type: boolean }
+            dns: { $ref: '#/components/schemas/Probe' }
+            probes: { type: array, minItems: 1, maxItems: 10, items: { $ref: '#/components/schemas/Probe' } }
+            packetLossPct: { type: number, minimum: 0, maximum: 100 }
+            medianLatencyMs: { type: number }
+            source: { const: measured }
+        devices:
+          type: object
+          additionalProperties: false
+          required: [items, source]
+          properties:
+            source: { type: string, enum: [measured, reported_by_router, simulated] }
+            items:
+              type: array
+              maxItems: 512
+              items:
+                type: object
+                additionalProperties: false
+                required: [mac, connection, online]
+                properties:
+                  mac: { type: string, pattern: '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' }
+                  ipv4: { type: string, format: ipv4 }
+                  hostname: { type: string, maxLength: 253 }
+                  connection: { type: string, enum: [wifi, ethernet, unknown] }
+                  band: { type: string, enum: [2.4GHz, 5GHz, 6GHz] }
+                  signalDbm: { type: integer, minimum: -120, maximum: 0 }
+                  online: { type: boolean }
+paths:
+  /health:
+    get:
+      security: []
+      responses: { '200': { description: OK }, '503': { description: Database unavailable } }
+  /api/v1/auth/register:
+    post:
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Client' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password, displayName]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 12, maxLength: 128 }
+                displayName: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/login:
+    post:
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Client' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/refresh:
+    post:
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Client' }]
+      responses:
+        '200': { description: Rotated, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/auth/logout:
+    post:
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Client' }]
+      responses: { '204': { description: Signed out } }
+  /api/v1/auth/sessions/revoke-all:
+    post:
+      parameters: [{ $ref: '#/components/parameters/Client' }]
+      responses: { '204': { description: All sessions revoked }, '401': { $ref: '#/components/responses/Error' } }
+  /api/v1/auth/me:
+    get:
+      responses: { '200': { description: Current user }, '401': { $ref: '#/components/responses/Error' } }
+  /api/v1/home-link/households:
+    get:
+      responses: { '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Household' } } } } } } } }
+    post:
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 80 }, timezone: { type: string } } } } }
+      responses: { '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Household' } } } } }
+  /api/v1/home-link/households/{householdId}/overview:
+    get:
+      parameters: [{ $ref: '#/components/parameters/HouseholdId' }]
+      responses: { '200': { description: Overview }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/home-link/households/{householdId}/gateways:
+    get:
+      parameters: [{ $ref: '#/components/parameters/HouseholdId' }, { name: includeRevoked, in: query, schema: { type: boolean } }]
+      responses: { '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Gateway' } } } } } } } }
+  /api/v1/home-link/households/{householdId}/gateways/{gatewayId}:
+    get:
+      parameters: [{ $ref: '#/components/parameters/HouseholdId' }, { $ref: '#/components/parameters/GatewayId' }]
+      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Gateway' } } } }, '404': { $ref: '#/components/responses/Error' } }
+    delete:
+      description: Owner only. Revokes the gateway's device key.
+      parameters: [{ $ref: '#/components/parameters/HouseholdId' }, { $ref: '#/components/parameters/GatewayId' }]
+      responses: { '200': { description: Revoked }, '403': { $ref: '#/components/responses/Error' }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/home-link/households/{householdId}/gateways/enrollments:
+    post:
+      description: Owner only. Returns a one-time code valid for 15 minutes.
+      parameters: [{ $ref: '#/components/parameters/HouseholdId' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [gatewayName], properties: { gatewayName: { type: string, maxLength: 60 } } } } }
+      responses: { '201': { description: Code issued }, '403': { $ref: '#/components/responses/Error' } }
+  /api/v1/home-link/households/{householdId}/devices:
+    get:
+      parameters: [{ $ref: '#/components/parameters/HouseholdId' }]
+      responses: { '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Device' } } } } } } } }
+  /api/v1/home-link/households/{householdId}/devices/{deviceId}:
+    patch:
+      parameters: [{ $ref: '#/components/parameters/HouseholdId' }, { name: deviceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { label: { type: [string, 'null'], maxLength: 60 }, category: { type: string } } } } }
+      responses: { '200': { description: Updated }, '403': { $ref: '#/components/responses/Error' }, '404': { $ref: '#/components/responses/Error' } }
+  /api/v1/home-link/households/{householdId}/telemetry:
+    get:
+      parameters:
+        - { $ref: '#/components/parameters/HouseholdId' }
+        - { name: hours, in: query, schema: { type: integer, minimum: 1, maximum: 720, default: 24 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+        - { name: gatewayId, in: query, schema: { type: string } }
+      responses: { '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/TelemetryPoint' } } } } } } } }
+  /api/v1/home-link/households/{householdId}/audit:
+    get:
+      parameters:
+        - { $ref: '#/components/parameters/HouseholdId' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: before, in: query, schema: { type: string, format: date-time } }
+      responses: { '200': { description: OK }, '403': { $ref: '#/components/responses/Error' } }
+  /gateway-api/v1/enroll:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enrollmentCode, publicKey, kind, agentVersion, platform, capabilities]
+              properties:
+                enrollmentCode: { type: string, pattern: '^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$' }
+                publicKey: { type: string, description: raw 32-byte Ed25519 public key, base64 }
+                kind: { type: string, enum: [openwrt, linux, development] }
+                agentVersion: { type: string }
+                platform: { type: string }
+                capabilities: { type: array, items: { type: string } }
+      responses: { '201': { description: Enrolled }, '401': { $ref: '#/components/responses/Error' }, '403': { $ref: '#/components/responses/Error' } }
+  /gateway-api/v1/heartbeat:
+    post:
+      security: [{ gatewaySignature: [] }]
+      responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Error' } }
+  /gateway-api/v1/telemetry:
+    post:
+      security: [{ gatewaySignature: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Telemetry' } } } }
+      responses: { '202': { description: Accepted }, '400': { $ref: '#/components/responses/Error' }, '401': { $ref: '#/components/responses/Error' } }

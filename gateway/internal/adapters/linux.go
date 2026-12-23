@@ -1,0 +1,157 @@
+package adapters
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/antonyarunga8-hub/Arunga-Studio-Homelink/gateway/internal/protocol"
+)
+
+// FS abstracts file reads so parsers can be tested against fixtures.
+type FS interface {
+	Open(name string) (io.ReadCloser, error)
+}
+
+type osFS struct{}
+
+func (osFS) Open(name string) (io.ReadCloser, error) { return os.Open(name) }
+
+// Linux reads kernel tables on a generic Linux host acting as the household
+// gateway. It sees neighbours from the ARP table only; it cannot tell Wi-Fi
+// from Ethernet, so connection is reported as "unknown".
+type Linux struct {
+	FS FS
+	// LANInterfaces limits discovery to these interfaces (e.g. br-lan). Empty = all.
+	LANInterfaces []string
+}
+
+func NewLinux(lan []string) *Linux { return &Linux{FS: osFS{}, LANInterfaces: lan} }
+
+func (l *Linux) Kind() string { return "linux" }
+
+func (l *Linux) Capabilities() []string {
+	return []string{"network.read", "devices.read", "diagnostics.connectivity", "diagnostics.dns", "diagnostics.latency"}
+}
+
+func (l *Linux) GatewayStats(_ context.Context) protocol.GatewayStats {
+	return ReadProcStats(l.FS)
+}
+
+func (l *Linux) Devices(_ context.Context) (protocol.Devices, error) {
+	entries, err := ReadARP(l.FS, l.LANInterfaces)
+	if err != nil {
+		return protocol.Devices{}, err
+	}
+	items := make([]protocol.Device, 0, len(entries))
+	for _, e := range entries {
+		items = append(items, protocol.Device{MAC: e.MAC, IPv4: e.IP, Connection: "unknown", Online: e.Complete})
+	}
+	return protocol.Devices{Items: capDevices(items), Source: protocol.SourceMeasured}, nil
+}
+
+type ARPEntry struct {
+	IP       string
+	MAC      string
+	Device   string
+	Complete bool
+}
+
+// ReadARP parses /proc/net/arp.
+func ReadARP(fs FS, ifaces []string) ([]ARPEntry, error) {
+	f, err := fs.Open("/proc/net/arp")
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	allowed := map[string]bool{}
+	for _, i := range ifaces {
+		allowed[i] = true
+	}
+	var out []ARPEntry
+	sc := bufio.NewScanner(f)
+	first := true
+	for sc.Scan() {
+		if first {
+			first = false
+			continue
+		}
+		fields := strings.Fields(sc.Text())
+		if len(fields) < 6 {
+			continue
+		}
+		ip, flags, mac, dev := fields[0], fields[2], NormalizeMAC(fields[3]), fields[5]
+		if mac == "" || net.ParseIP(ip).To4() == nil {
+			continue
+		}
+		if len(allowed) > 0 && !allowed[dev] {
+			continue
+		}
+		f, _ := strconv.ParseUint(strings.TrimPrefix(flags, "0x"), 16, 32)
+		out = append(out, ARPEntry{IP: ip, MAC: mac, Device: dev, Complete: f&0x2 != 0})
+	}
+	return out, sc.Err()
+}
+
+// ReadProcStats reads uptime, load and memory from /proc. Missing files are
+// simply omitted from the result.
+func ReadProcStats(fs FS) protocol.GatewayStats {
+	stats := protocol.GatewayStats{Source: protocol.SourceMeasured}
+	if b, err := readAll(fs, "/proc/uptime"); err == nil {
+		if f := strings.Fields(b); len(f) > 0 {
+			if v, err := strconv.ParseFloat(f[0], 64); err == nil {
+				u := uint64(v)
+				stats.UptimeSec = &u
+			}
+		}
+	}
+	if b, err := readAll(fs, "/proc/loadavg"); err == nil {
+		if f := strings.Fields(b); len(f) > 0 {
+			if v, err := strconv.ParseFloat(f[0], 64); err == nil {
+				stats.Load1 = &v
+			}
+		}
+	}
+	if b, err := readAll(fs, "/proc/meminfo"); err == nil {
+		var total, avail float64
+		for _, line := range strings.Split(b, "\n") {
+			f := strings.Fields(line)
+			if len(f) < 2 {
+				continue
+			}
+			v, _ := strconv.ParseFloat(f[1], 64)
+			switch f[0] {
+			case "MemTotal:":
+				total = v
+			case "MemAvailable:":
+				avail = v
+			}
+		}
+		if total > 0 && avail > 0 && avail <= total {
+			p := (total - avail) / total * 100
+			stats.MemoryUsedPct = &p
+		}
+	}
+	return stats
+}
+
+func readAll(fs FS, name string) (string, error) {
+	f, err := fs.Open(name)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	return string(b), err
+}
+
+func capDevices(items []protocol.Device) []protocol.Device {
+	if len(items) > 512 {
+		return items[:512]
+	}
+	return items
+}
