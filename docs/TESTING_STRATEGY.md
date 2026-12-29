@@ -47,7 +47,7 @@ Run on 2026-12-29, same PC and tool versions as below, branch `phase-2/platform`
 | Live API outage | Web showed the retry screen and recovered; the agent replayed 2 saved reports |
 | Browser check of the production build with its CSP | All household pages open at 375 px without sideways scrolling; no CSP errors |
 | `npm audit`, `govulncheck` | 0 vulnerabilities, none found |
-| GitHub Actions for this branch | First run, `d78108c`: Node, Go and iOS jobs passed. The Android job stopped before any test because `gradlew` was not executable on Linux; fixed, not yet re-run |
+| GitHub Actions for this branch | First run, `d78108c`: Node, Go and iOS jobs passed. The Android job stopped before any test because `gradlew` was not executable on Linux; fixed. Second run, `ca60eee`: Node, Go and Android jobs passed; the iOS job never started because GitHub had no macOS runner free (iOS code unchanged since it passed) |
 
 The first live run failed at household creation (HTTP 500). The unit tests had
 missed it because they always use a replica set, and the live run used a

@@ -36,15 +36,14 @@ data; M = wrong behaviour in a realistic case; L = hardening.
 | Android | M | Starting offline showed the sign-in screen; clearing a device name failed | Fixed | SessionAndApiTest.kt |
 | iOS | M | Losing the connection signed people out | Fixed | APIClientTests.swift (passed in CI on a simulator) |
 | CI | L | Phase 2 branches did not trigger CI; Go version was outdated | Fixed; first run in TESTING_STRATEGY.md | none |
-| CI | M | `gradlew` was not executable, so the Android job could not start on Linux | Fixed, not yet re-run | none |
+| CI | M | `gradlew` was not executable, so the Android job could not start on Linux | Fixed; Android job passes | none |
 
 ## Before release
 
-1. Get the Android CI job passing.
-2. Test on a physical OpenWrt router, an Android phone and an iPhone.
-3. Put the web app and API under one domain, or sessions will fail in browsers
+1. Test on a physical OpenWrt router, an Android phone and an iPhone.
+2. Put the web app and API under one domain, or sessions will fail in browsers
    that block third-party cookies ([KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)).
-4. Choose an email provider: password reset cannot reach users without one.
-5. Deploy the API before agent 0.3.0.
+3. Choose an email provider: password reset cannot reach users without one.
+4. Deploy the API before agent 0.3.0.
 
 Test results: [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
