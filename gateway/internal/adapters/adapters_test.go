@@ -156,3 +156,63 @@ func TestLeaseWithMalformedAddressIsKeptWithoutIt(t *testing.T) {
 		t.Fatalf("leases = %+v, %v", l, err)
 	}
 }
+
+func TestChangedAddressDoesNotTurnADeviceOffline(t *testing.T) {
+	const header = "IP address HW type Flags HW address Mask Device\n"
+	for _, rows := range []string{
+		"192.168.1.5 0x1 0x0 aa:bb:cc:00:00:01 * eth0\n192.168.1.9 0x1 0x2 aa:bb:cc:00:00:01 * eth0\n",
+		"192.168.1.9 0x1 0x2 aa:bb:cc:00:00:01 * eth0\n192.168.1.5 0x1 0x0 aa:bb:cc:00:00:01 * eth0\n",
+	} {
+		l := &Linux{FS: fixtureFS{"/proc/net/arp": header + rows}}
+		got, err := l.Devices(context.Background())
+		if err != nil || len(got.Items) != 1 || !got.Items[0].Online || got.Items[0].IPv4 != "192.168.1.9" {
+			t.Fatalf("devices = %+v, %v", got.Items, err)
+		}
+	}
+}
+
+func TestOpenWrtGuestNetworkAndUnauthorisedStations(t *testing.T) {
+	arp := "IP address HW type Flags HW address Mask Device\n" +
+		"192.168.3.7 0x1 0x2 aa:bb:cc:00:00:03 * br-guest\n" +
+		"10.0.0.1 0x1 0x2 aa:bb:cc:00:00:09 * eth1\n" +
+		"192.168.1.20 0x1 0x0 aa:bb:cc:00:00:04 * br-lan\n"
+	var nudged []string
+	o := &OpenWrt{
+		FS: fixtureFS{"/proc/net/arp": arp, "/tmp/dhcp.leases": leasesFixture},
+		Ubus: func(_ context.Context, args ...string) ([]byte, error) {
+			switch args[len(args)-1] {
+			case "hostapd.*":
+				return []byte("hostapd.phy0-ap0\n"), nil
+			case "get_clients":
+				return []byte(`{"clients":{"aa:bb:cc:00:00:07":{"signal":-50,"authorized":false},"aa:bb:cc:00:00:08":{"signal":-50,"authorized":true}}}`), nil
+			}
+			return []byte(`{}`), nil
+		},
+		LANInterfaces: []string{"br-lan"},
+		LeasesPath:    "/tmp/dhcp.leases",
+		Nudge:         func(ips []string) { nudged = ips },
+	}
+	got, err := o.Devices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	online := map[string]bool{}
+	for _, d := range got.Items {
+		online[d.MAC] = d.Online
+	}
+	if !online["aa:bb:cc:00:00:03"] {
+		t.Error("a device with a lease on the guest network was reported offline")
+	}
+	if _, listed := online["aa:bb:cc:00:00:09"]; listed {
+		t.Error("the provider's equipment was listed as a household device")
+	}
+	if _, listed := online["aa:bb:cc:00:00:07"]; listed {
+		t.Error("a station that never logged in was listed")
+	}
+	if !online["aa:bb:cc:00:00:08"] {
+		t.Error("an authorised station is missing")
+	}
+	if len(nudged) != 1 || nudged[0] != "192.168.3.7" {
+		t.Errorf("nudged %v", nudged)
+	}
+}

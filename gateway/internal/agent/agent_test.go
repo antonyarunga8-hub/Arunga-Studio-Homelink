@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +35,7 @@ type fakeSender struct {
 	acceptKey  ed25519.PublicKey // when set, heartbeats signed by other keys are 401
 	currentKey ed25519.PrivateKey
 	rotated    ed25519.PrivateKey
+	heartbeats int
 	serverTime string
 	// loseRotateResponse makes RotateKey take effect but report a network error.
 	loseRotateResponse bool
@@ -54,6 +57,7 @@ func (f *fakeSender) Heartbeat(context.Context, protocol.Heartbeat) (*protocol.H
 	if err := f.check(); err != nil {
 		return nil, err
 	}
+	f.heartbeats++
 	return &protocol.HeartbeatResponse{OK: true, PendingCommands: f.pending}, nil
 }
 func (f *fakeSender) SendTelemetry(_ context.Context, t protocol.Telemetry) error {
@@ -401,5 +405,94 @@ func TestCommandsRunWhenTheRouterClockIsWrong(t *testing.T) {
 	}
 	if r := s.results["ffffffffffffffffffffffff"]; r.Status != "rejected" {
 		t.Fatalf("expired command ran: %+v", r)
+	}
+}
+
+func TestRunningAgentAdoptsAKeyRotatedByTheCommandLine(t *testing.T) {
+	dir := t.TempDir()
+	running, _ := identity.LoadOrCreate(dir)
+	_ = running.SaveRecord(identity.Record{GatewayID: "g", Kind: "development"})
+	old := running.PrivateKey
+	// `homelink-agent rotate-key` is a separate process with its own copy.
+	cli, _ := identity.LoadOrCreate(dir)
+	next, _ := cli.BeginRotation()
+	if err := cli.CommitRotation(); err != nil {
+		t.Fatal(err)
+	}
+	s := &fakeSender{currentKey: old, acceptKey: next.Public().(ed25519.PublicKey)}
+	a := newAgent(s)
+	a.Identity = running
+	a.Buffer, _ = buffer.New(t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	defer cancel()
+	if err := a.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.telemetry) == 0 || !s.currentKey.Equal(next) {
+		t.Fatal("the running agent kept using the replaced key")
+	}
+}
+
+func TestRunStopsWhenDecommissionedByTheCommandLine(t *testing.T) {
+	dir := t.TempDir()
+	id, _ := identity.LoadOrCreate(dir)
+	_ = id.SaveRecord(identity.Record{GatewayID: "g", Kind: "development"})
+	cli, _ := identity.LoadOrCreate(dir)
+	if err := cli.Decommission(); err != nil {
+		t.Fatal(err)
+	}
+	s := &fakeSender{}
+	a := newAgent(s)
+	a.Identity = id
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := a.Run(ctx); err != nil || ctx.Err() != nil {
+		t.Fatalf("Run = %v, timed out = %v", err, ctx.Err())
+	}
+	if len(s.telemetry) != 0 {
+		t.Fatal("reported after being decommissioned")
+	}
+}
+
+func TestHeartbeatsAreSentAlongsideTelemetry(t *testing.T) {
+	s := &fakeSender{}
+	a := newAgent(s) // both intervals are one minute, as the server asks
+	ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)
+	defer cancel()
+	_ = a.Run(ctx)
+	if s.heartbeats == 0 {
+		t.Fatal("no heartbeat: the cloud would never learn a new agent version or its capabilities")
+	}
+}
+
+func TestStoppingDoesNotRecordAnOutage(t *testing.T) {
+	s := &fakeSender{failWith: errors.New("network down")}
+	a := newAgent(s)
+	a.Buffer, _ = buffer.New(t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _ = a.sendTelemetry(ctx)
+	if a.Buffer.Len() != 0 {
+		t.Fatal("a report cut short by stopping was saved")
+	}
+}
+
+func TestStatusShowsARejectedReport(t *testing.T) {
+	dir := t.TempDir()
+	id, _ := identity.LoadOrCreate(dir)
+	_ = id.SaveRecord(identity.Record{GatewayID: "g", Kind: "development"})
+	s := &fakeSender{failWith: &transport.APIError{Status: 400, Code: "invalid_request"}}
+	a := newAgent(s)
+	a.Identity = id
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_ = a.Run(ctx)
+	data, err := os.ReadFile(filepath.Join(dir, "status.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st Status
+	if json.Unmarshal(data, &st) != nil || st.LastError == "" || st.LastSuccessAt != "" {
+		t.Fatalf("status hides the rejection: %s", data)
 	}
 }

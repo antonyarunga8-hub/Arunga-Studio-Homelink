@@ -84,8 +84,19 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		cleanup()
 		return err
 	}
+	// Without this a power cut can forget the rename, and with it a new key.
+	// Not every platform can sync a directory, so a failure is not fatal.
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
 	return nil
 }
+
+var errCorruptKey = errors.New("device key file is corrupt")
+
+// ErrRemoved means the identity was deleted from disk (decommissioned).
+var ErrRemoved = errors.New("the enrollment was removed from this gateway")
 
 func readSeed(path string) (ed25519.PrivateKey, error) {
 	seed, err := os.ReadFile(path)
@@ -93,7 +104,7 @@ func readSeed(path string) (ed25519.PrivateKey, error) {
 		return nil, err
 	}
 	if len(seed) != ed25519.SeedSize {
-		return nil, errors.New("device key file is corrupt")
+		return nil, errCorruptKey
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }
@@ -130,10 +141,13 @@ func LoadOrCreate(dir string) (*Identity, error) {
 
 	if pending, err := readSeed(filepath.Join(dir, pendingKeyFile)); err == nil {
 		id.PendingKey = pending
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else if errors.Is(err, errCorruptKey) {
 		// A corrupt pending key can only come from an interrupted write before
 		// the cloud saw it; discard it.
 		_ = os.Remove(filepath.Join(dir, pendingKeyFile))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		// It may be the only key the cloud accepts, so never delete one we merely failed to read.
+		return nil, fmt.Errorf("read pending key: %w", err)
 	}
 
 	data, err := os.ReadFile(filepath.Join(dir, recordFile))
@@ -147,6 +161,33 @@ func LoadOrCreate(dir string) (*Identity, error) {
 		return nil, fmt.Errorf("read enrollment record: %w", err)
 	}
 	return id, nil
+}
+
+// Removed reports whether another process decommissioned this gateway.
+func (i *Identity) Removed() bool {
+	if i.Record == nil {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(i.Dir, recordFile))
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// Reload picks up a key rotated by another process (`homelink-agent rotate-key`
+// while the service runs) and reports whether anything changed.
+func (i *Identity) Reload() (bool, error) {
+	if i.Removed() {
+		return false, ErrRemoved // LoadOrCreate would make a fresh key
+	}
+	fresh, err := LoadOrCreate(i.Dir)
+	if err != nil {
+		return false, err
+	}
+	changed := !fresh.PrivateKey.Equal(i.PrivateKey) || (fresh.PendingKey != nil && !fresh.PendingKey.Equal(i.PendingKey))
+	i.PrivateKey, i.PendingKey = fresh.PrivateKey, fresh.PendingKey
+	if fresh.Record != nil {
+		i.Record = fresh.Record
+	}
+	return changed, nil
 }
 
 func (i *Identity) SaveRecord(rec Record) error {
@@ -206,6 +247,13 @@ func (i *Identity) AbortRotation() error {
 func (i *Identity) Decommission() error {
 	for _, f := range []string{keyFile, pendingKeyFile, recordFile, "status.json"} {
 		if err := os.Remove(filepath.Join(i.Dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	// Left behind by a power cut in the middle of a write; they can hold key material.
+	leftovers, _ := filepath.Glob(filepath.Join(i.Dir, ".tmp-*"))
+	for _, f := range leftovers {
+		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}

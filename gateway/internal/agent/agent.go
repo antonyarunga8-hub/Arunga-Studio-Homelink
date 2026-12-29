@@ -62,6 +62,8 @@ type Agent struct {
 	restart  atomic.Bool
 	executor *commands.Executor
 	status   Status
+
+	statusWritten time.Time
 }
 
 // Status is written to <state>/status.json for `homelink-agent status` and support.
@@ -119,6 +121,10 @@ func (a *Agent) heartbeat(ctx context.Context) (*protocol.HeartbeatResponse, err
 // report is buffered for later. Returns the device count.
 func (a *Agent) sendTelemetry(ctx context.Context) (int, error) {
 	t := a.Collect(ctx)
+	if ctx.Err() != nil {
+		// Stopping cancelled the probes, so this report would record an outage that never happened.
+		return 0, ctx.Err()
+	}
 	err := a.Client.SendTelemetry(ctx, t)
 	if err != nil && a.Buffer != nil && a.worthRetrying(err) {
 		if data, merr := json.Marshal(t); merr == nil {
@@ -133,14 +139,33 @@ func (a *Agent) sendTelemetry(ctx context.Context) (int, error) {
 	return len(t.Devices.Items), err
 }
 
-// worthRetrying also covers a rejected signature while a key rotation is
-// unsettled: the report is fine, only the key it was signed with is outdated.
+// worthRetrying also covers a rejected signature: the report is fine, only the
+// key (or the clock) it was signed with is not.
 func (a *Agent) worthRetrying(err error) bool {
-	return transport.Retryable(err) || a.keyOutdated(err)
+	return transport.Retryable(err) || transport.IsSignatureRejected(err)
 }
 
 func (a *Agent) keyOutdated(err error) bool {
 	return a.Identity != nil && a.Identity.PendingKey != nil && transport.IsSignatureRejected(err)
+}
+
+// adoptRotatedKey handles a signature refused although this process has no
+// rotation under way: `homelink-agent rotate-key` may have replaced the key on
+// disk while the service kept the old one in memory.
+func (a *Agent) adoptRotatedKey() bool {
+	if a.Identity == nil || a.Identity.PendingKey != nil {
+		return false
+	}
+	changed, err := a.Identity.Reload()
+	if err != nil {
+		a.Log.Warn("could not re-read the device key", "error", err)
+		return false
+	}
+	if changed {
+		a.Log.Info("using the device key rotated by another process")
+		a.Client.SetPrivateKey(a.Identity.PrivateKey)
+	}
+	return changed
 }
 
 func (a *Agent) drainBuffer(ctx context.Context) {
@@ -289,8 +314,12 @@ func (a *Agent) RotateKey(ctx context.Context) error {
 	return nil
 }
 
+const statusSaveInterval = 5 * time.Minute
+
 func (a *Agent) writeStatus(err error) {
-	now := a.Now().UTC().Format(time.RFC3339)
+	at := a.Now()
+	now := at.UTC().Format(time.RFC3339)
+	before := a.status
 	a.status.AgentVersion = Version
 	a.status.UpdatedAt = now
 	if err == nil {
@@ -307,6 +336,13 @@ func (a *Agent) writeStatus(err error) {
 	if a.Identity == nil {
 		return
 	}
+	// The state directory is flash memory on routers: save changes at once, but
+	// "still fine" (or "still failing") only every few minutes.
+	same := before.LastError == a.status.LastError && before.BufferedReports == a.status.BufferedReports
+	if age := at.Sub(a.statusWritten); same && age >= 0 && age < statusSaveInterval {
+		return
+	}
+	a.statusWritten = at
 	if data, merr := json.MarshalIndent(a.status, "", "  "); merr == nil {
 		_ = identity.WriteFileAtomic(filepath.Join(a.Identity.Dir, "status.json"), data, 0o600)
 	}
@@ -328,21 +364,24 @@ func (a *Agent) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
+		if a.Identity != nil && a.Identity.Removed() {
+			a.Log.Info("this gateway was decommissioned; stopping")
+			return nil
+		}
 		now := a.Now()
-		var err error
+		var err, rejected error
 		switch {
 		case !now.Before(nextTelemetry):
 			_, err = a.sendTelemetry(ctx)
 			if err == nil {
 				nextTelemetry = now.Add(a.TelemetryInterval)
-				nextHeartbeat = now.Add(a.HeartbeatInterval) // telemetry also refreshes last-seen
 				a.drainBuffer(ctx)
 				a.maybeRotateKey(ctx)
 			} else if !a.worthRetrying(err) && !errors.Is(err, transport.ErrRevoked) {
 				// The server rejected this report; try again next interval rather than hammering.
 				a.Log.Error("telemetry rejected by server", "error", err)
 				nextTelemetry = now.Add(a.TelemetryInterval)
-				err = nil
+				rejected, err = err, nil
 			}
 		case !now.Before(nextCommands):
 			// Before heartbeats: a person is waiting on these results.
@@ -365,6 +404,8 @@ func (a *Agent) Run(ctx context.Context) error {
 			// The answer to our last rotation was lost: the cloud has the new key.
 			a.Log.Warn("signature rejected during a key rotation; settling which key is current")
 			err = a.RecoverRotation(ctx)
+		} else if transport.IsSignatureRejected(err) && a.adoptRotatedKey() {
+			continue
 		}
 
 		if errors.Is(err, transport.ErrRevoked) {
@@ -382,7 +423,11 @@ func (a *Agent) Run(ctx context.Context) error {
 		} else {
 			backoff = 0
 		}
-		a.writeStatus(err)
+		if err != nil {
+			a.writeStatus(err)
+		} else {
+			a.writeStatus(rejected)
+		}
 
 		wait := backoff
 		if wait == 0 {
