@@ -13,6 +13,7 @@
   --muted: 168 186 210;
   --line: 168 213 255;
   --accent: 40 123 250; /* #287BFA */
+  --accent-strong: 28 104 224; /* behind white text (AA contrast) */
   --ok: 13 155 145; /* #0D9B91 */
   --warn: 240 180 60;
   --bad: 240 96 96;
@@ -30,8 +31,9 @@
   --muted: 70 88 115;
   --line: 16 43 80;
   --accent: 28 104 224; /* darker electric blue for AA contrast on light */
-  --ok: 10 125 117;
-  --warn: 170 110 0;
+  --accent-strong: 28 104 224;
+  --ok: 8 100 94;
+  --warn: 130 82 0;
   --bad: 196 48 48;
   --shadow: 16 43 80;
   --glass-alpha: 0.62;

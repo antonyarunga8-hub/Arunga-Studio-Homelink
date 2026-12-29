@@ -43,9 +43,12 @@ describe('computeHealth', () => {
 });
 
 describe('rbac', () => {
-  it('only owners enroll and remove gateways', () => {
+  // Phase 2 matrix: owner/admin/network_manager pair gateways; only owner/admin remove them.
+  it('restricts gateway pairing and removal to managing roles', () => {
     expect(roleHas('owner', 'gateways.enroll')).toBe(true);
-    expect(roleHas('admin', 'gateways.enroll')).toBe(false);
+    expect(roleHas('network_manager', 'gateways.enroll')).toBe(true);
+    expect(roleHas('member', 'gateways.enroll')).toBe(false);
+    expect(roleHas('network_manager', 'gateways.remove')).toBe(false);
     expect(roleHas('member', 'gateways.remove')).toBe(false);
     expect(roleHas('viewer', 'devices.update')).toBe(false);
   });
@@ -70,5 +73,14 @@ describe('gateway protocol', () => {
       devices: { items: [], source: 'measured' },
     });
     expect(r.success).toBe(false);
+  });
+});
+
+describe('agreement with alerts', () => {
+  it('is not "healthy" while the reading raises a slow-connection alert', () => {
+    const now = new Date('2026-01-01T00:00:00Z');
+    const at = (medianLatencyMs: number) => computeHealth({ observedAt: now, now, internetReachable: true, packetLossPct: 0, medianLatencyMs, dnsOk: true }).status;
+    expect(at(250)).toBe('healthy');
+    expect(at(251)).toBe('degraded');
   });
 });

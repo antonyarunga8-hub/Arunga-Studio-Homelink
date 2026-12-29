@@ -3,6 +3,8 @@
  * no statistical or ML inference). Every deduction produces a human-readable
  * reason so the UI can show exactly why a score is what it is.
  */
+import { ALERT_THRESHOLDS } from './notifications';
+
 export const TELEMETRY_STALE_AFTER_MS = 5 * 60 * 1000;
 
 export interface HealthInput {
@@ -59,5 +61,7 @@ export function computeHealth(input: HealthInput | null): HealthResult {
   if (reasons.length === 0) reasons.push('Internet reachable, no probe loss, latency within 100 ms, DNS resolving.');
 
   score = Math.max(0, score);
-  return { score, status: score >= 80 ? 'healthy' : 'degraded', reasons };
+  // Never "healthy" while the same reading raises a slow-connection alert.
+  const slow = (input.medianLatencyMs ?? 0) > ALERT_THRESHOLDS.latencyDegradedMs;
+  return { score, status: score >= 80 && !slow ? 'healthy' : 'degraded', reasons };
 }

@@ -8,8 +8,10 @@ package diagnostics
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/antonyarunga8-hub/Arunga-Studio-Homelink/gateway/internal/protocol"
@@ -120,4 +122,65 @@ func median(v []float64) *float64 {
 		m = (s[n/2-1] + s[n/2]) / 2
 	}
 	return &m
+}
+
+// CheckDNS resolves name once (used by the diagnostics.run command).
+func (r *Runner) CheckDNS(ctx context.Context, name string, now func() time.Time) protocol.DiagnosticCheck {
+	c, cancel := context.WithTimeout(ctx, r.Config.ProbeTimeout)
+	defer cancel()
+	start := time.Now()
+	addrs, err := r.Resolve(c, name)
+	out := protocol.DiagnosticCheck{Check: "dns", Target: name, MeasuredAt: now().UTC().Format(time.RFC3339Nano)}
+	if err != nil || len(addrs) == 0 {
+		out.Outcome = "fail"
+		out.Detail = "Could not look up " + name + "."
+		return out
+	}
+	out.Outcome = "pass"
+	out.LatencyMs = ms(time.Since(start))
+	out.Detail = fmt.Sprintf("Looked up %s (%d address(es)).", name, len(addrs))
+	return out
+}
+
+// CheckTCP opens `attempts` TCP connections to each fixed target and reports
+// success, median connect time and the share of failed attempts.
+func (r *Runner) CheckTCP(ctx context.Context, check string, attempts int, now func() time.Time) protocol.DiagnosticCheck {
+	var lat []float64
+	total, failed := 0, 0
+	for _, target := range r.Config.TCPTargets {
+		for a := 0; a < attempts; a++ {
+			total++
+			c, cancel := context.WithTimeout(ctx, r.Config.ProbeTimeout)
+			start := time.Now()
+			conn, err := r.Dial(c, "tcp", target)
+			elapsed := time.Since(start)
+			cancel()
+			if err != nil {
+				failed++
+				continue
+			}
+			_ = conn.Close()
+			lat = append(lat, *ms(elapsed))
+		}
+	}
+	loss := float64(failed) / float64(max(total, 1)) * 100
+	out := protocol.DiagnosticCheck{
+		Check:         check,
+		Target:        strings.Join(r.Config.TCPTargets, ", "),
+		PacketLossPct: &loss,
+		MeasuredAt:    now().UTC().Format(time.RFC3339Nano),
+	}
+	if len(lat) == 0 {
+		out.Outcome = "fail"
+		out.Detail = fmt.Sprintf("None of %d test connections succeeded.", total)
+		return out
+	}
+	out.Outcome = "pass"
+	out.LatencyMs = median(lat)
+	out.Detail = fmt.Sprintf("%d of %d test connections succeeded; median connect time %.0f ms.", total-failed, total, *out.LatencyMs)
+	if check == "latency" && *out.LatencyMs > 250 {
+		out.Outcome = "fail"
+		out.Detail += " That is slower than the 250 ms alert threshold."
+	}
+	return out
 }

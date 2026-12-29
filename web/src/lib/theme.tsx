@@ -1,46 +1,65 @@
 import { useEffect, useState } from 'react';
 
 type Theme = 'light' | 'dark';
+export type ThemePreference = Theme | 'system';
+const KEY = 'hl-theme';
+const EVENT = 'hl-theme-change';
 
 function systemTheme(): Theme {
   return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
 
-function saved(): Theme | null {
+function savedPreference(): ThemePreference {
   try {
-    const t = localStorage.getItem('hl-theme');
-    return t === 'light' || t === 'dark' ? t : null;
+    const t = localStorage.getItem(KEY);
+    return t === 'light' || t === 'dark' ? t : 'system';
   } catch {
-    return null;
+    return 'system';
   }
 }
 
-/** Light/dark theme following the system preference until the user picks one. */
+const resolve = (p: ThemePreference): Theme => (p === 'system' ? systemTheme() : p);
+
+/**
+ * Light, dark or system theme. The choice is shared by every component using
+ * this hook and persisted locally; "system" follows the OS setting live.
+ */
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => saved() ?? systemTheme());
+  const [preference, setPref] = useState<ThemePreference>(savedPreference);
+  const [theme, setTheme] = useState<Theme>(() => resolve(savedPreference()));
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
   useEffect(() => {
-    const mq = window.matchMedia?.('(prefers-color-scheme: light)');
-    if (!mq) return;
-    const onChange = () => {
-      if (!saved()) setTheme(systemTheme());
+    const sync = () => {
+      const p = savedPreference();
+      setPref(p);
+      setTheme(resolve(p));
     };
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    const mq = window.matchMedia?.('(prefers-color-scheme: light)');
+    mq?.addEventListener('change', sync);
+    window.addEventListener(EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      mq?.removeEventListener('change', sync);
+      window.removeEventListener(EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
   }, []);
 
-  const toggle = () => {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark';
+  const setPreference = (p: ThemePreference) => {
     try {
-      localStorage.setItem('hl-theme', next);
+      if (p === 'system') localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, p);
     } catch {
-      /* storage unavailable: theme still applies for this visit */
+      /* storage unavailable: applies for this visit only */
     }
-    setTheme(next);
+    setPref(p);
+    setTheme(resolve(p));
+    window.dispatchEvent(new Event(EVENT));
   };
-  return { theme, toggle };
+
+  return { theme, preference, setPreference, toggle: () => setPreference(theme === 'dark' ? 'light' : 'dark') };
 }

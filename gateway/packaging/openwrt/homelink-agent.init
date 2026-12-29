@@ -1,0 +1,28 @@
+#!/bin/sh /etc/rc.common
+# procd service for the Home Link gateway agent.
+# Install: copy to /etc/init.d/homelink-agent, chmod +x, then
+#   /etc/init.d/homelink-agent enable && /etc/init.d/homelink-agent start
+# The agent must be enrolled first (homelink-agent enroll ...).
+# NOT YET TESTED ON A PHYSICAL ROUTER - see docs/OPENWRT_COMPATIBILITY.md.
+
+START=95
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/bin/homelink-agent
+STATE=/etc/homelink
+
+start_service() {
+	[ -f "$STATE/enrollment.json" ] || {
+		logger -t homelink-agent "not enrolled; run: homelink-agent enroll --api <url> --code <code>"
+		return 1
+	}
+	procd_open_instance
+	procd_set_param command "$PROG" run --state "$STATE"
+	procd_set_param env HOMELINK_LOG_FORMAT=json
+	# Restart if it exits: wait 5 s, give up after 10 failures within an hour.
+	procd_set_param respawn 3600 5 10
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}

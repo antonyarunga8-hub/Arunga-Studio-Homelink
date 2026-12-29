@@ -1,0 +1,82 @@
+# XcodeGen spec. Generate the Xcode project on a Mac with:
+#   brew install xcodegen && cd ios && xcodegen generate
+name: HomeLink
+options:
+  bundleIdPrefix: com.arungastudio
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""  # set locally; never commit signing identities
+configs:
+  Debug: debug
+  Release: release
+targets:
+  HomeLink:
+    type: application
+    platform: iOS
+    sources:
+      - path: HomeLink
+    info:
+      path: HomeLink/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Home Link
+        UILaunchScreen:
+          UIColorName: AccentColor
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSFaceIDUsageDescription: Home Link can use Face ID to keep your network information private on this device.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.arungastudio.homelink
+            CFBundleURLSchemes: [homelink]
+        HLAPIBaseURL: $(HL_API_BASE_URL)
+        HLWebBaseURL: $(HL_WEB_BASE_URL)
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        # Placeholder bundle ID until ArungaStudio approves the final one.
+        PRODUCT_BUNDLE_IDENTIFIER: com.arungastudio.homelink
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+      configs:
+        Debug:
+          # Simulator reaches the Mac's localhost directly.
+          HL_API_BASE_URL: http:/$()/localhost:4000/
+          HL_WEB_BASE_URL: http:/$()/localhost:5173/
+        Release:
+          # Placeholder; set the real HTTPS URL when a deployment exists.
+          HL_API_BASE_URL: https:/$()/api.homelink.invalid/
+          HL_WEB_BASE_URL: https:/$()/app.homelink.invalid/
+  HomeLinkTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [HomeLinkTests]
+    dependencies:
+      - target: HomeLink
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  HomeLinkUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [HomeLinkUITests]
+    dependencies:
+      - target: HomeLink
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: HomeLink
+schemes:
+  HomeLink:
+    build:
+      targets:
+        HomeLink: all
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets: [HomeLinkTests, HomeLinkUITests]

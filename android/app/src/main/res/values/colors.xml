@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ArungaStudio brand palette -->
+    <color name="deep_navy">#FF081426</color>
+    <color name="navy_blue">#FF102B50</color>
+    <color name="electric_blue">#FF287BFA</color>
+    <color name="light_blue">#FFA8D5FF</color>
+    <color name="cloud_white">#FFF4F7FC</color>
+    <color name="teal">#FF0D9B91</color>
+</resources>

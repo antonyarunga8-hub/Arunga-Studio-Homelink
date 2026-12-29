@@ -6,6 +6,8 @@
  * compatibility with any physical router.
  */
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
+import { keyRotationProofString } from '@homelink/contracts';
+import { mailer, type DevOutboxMailer } from '../src/infrastructure/mailer';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import request from 'supertest';
@@ -27,6 +29,8 @@ export async function startTestApp(overrides: Record<string, string> = {}) {
     ALLOW_DEV_GATEWAYS: 'true',
     RATE_LIMIT_DISABLED: 'true',
     CORS_ORIGINS: 'http://localhost:5173',
+    MAIL_PROVIDER: 'dev-outbox',
+    JOBS_ENABLED: 'false',
     ...overrides,
   });
   await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
@@ -56,6 +60,31 @@ export async function registerUser(app: App, email: string, displayName = 'Test 
   return { token: res.body.accessToken as string, refreshToken: res.body.refreshToken as string, userId: res.body.user.id as string };
 }
 
+/** Emails captured by the development outbox (test-only). */
+export function outbox() {
+  return (mailer() as DevOutboxMailer).outbox;
+}
+
+export async function login(app: App, email: string, password = 'correct horse battery staple') {
+  return request(app).post('/api/v1/auth/login').set('X-HL-Client', 'native').send({ email, password });
+}
+
+/** Invites `email` into the household with `role` and accepts as that (new) user. */
+export async function addMember(app: App, ownerToken: string, householdId: string, email: string, role: string) {
+  const user = await registerUser(app, email, email.split('@')[0]);
+  const inv = await request(app)
+    .post(`/api/v1/home-link/households/${householdId}/invitations`)
+    .set('Authorization', `Bearer ${ownerToken}`)
+    .send({ role });
+  if (inv.status !== 201) throw new Error(`invite failed: ${inv.status} ${JSON.stringify(inv.body)}`);
+  const acc = await request(app)
+    .post('/api/v1/home-link/invitations/accept')
+    .set('Authorization', `Bearer ${user.token}`)
+    .send({ token: inv.body.invitation.token });
+  if (acc.status !== 200) throw new Error(`accept failed: ${acc.status} ${JSON.stringify(acc.body)}`);
+  return user;
+}
+
 export async function createHousehold(app: App, token: string, name = 'Test Home') {
   const res = await request(app).post('/api/v1/home-link/households').set('Authorization', `Bearer ${token}`).send({ name });
   if (res.status !== 201) throw new Error(`create household failed: ${res.status} ${JSON.stringify(res.body)}`);
@@ -75,7 +104,23 @@ export class MockGateway {
     this.publicKeyB64 = Buffer.from(jwk.x, 'base64url').toString('base64');
   }
 
-  async enroll(app: App, enrollmentCode: string, kind: 'development' | 'openwrt' = 'development') {
+  static readonly FULL_CAPABILITIES = [
+    'network.read',
+    'devices.read',
+    'diagnostics.connectivity',
+    'diagnostics.dns',
+    'diagnostics.latency',
+    'commands.v1',
+    'agent.restart',
+    'keys.rotate',
+  ];
+
+  async enroll(
+    app: App,
+    enrollmentCode: string,
+    kind: 'development' | 'openwrt' = 'development',
+    capabilities: string[] = ['network.read', 'devices.read', 'diagnostics.connectivity'],
+  ) {
     const res = await request(app)
       .post('/gateway-api/v1/enroll')
       .send({
@@ -84,7 +129,7 @@ export class MockGateway {
         kind,
         agentVersion: '0.1.0-test',
         platform: 'vitest mock',
-        capabilities: ['network.read', 'devices.read', 'diagnostics.connectivity'],
+        capabilities,
       });
     if (res.status === 201) this.gatewayId = res.body.gatewayId;
     return res;
@@ -108,6 +153,21 @@ export class MockGateway {
   post(app: App, path: string, payload: unknown, opts: { timestamp?: number; nonce?: string } = {}) {
     const body = JSON.stringify(payload);
     return request(app).post(path).set(this.signedHeaders('POST', path, body, opts)).send(body);
+  }
+
+  /** Rotates to a new key pair: proves possession of the new key, signs with the old one. */
+  async rotateKey(app: App) {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    const jwk = publicKey.export({ format: 'jwk' }) as { x: string };
+    const newPublicKey = Buffer.from(jwk.x, 'base64url').toString('base64');
+    const timestamp = Date.now();
+    const proof = sign(null, Buffer.from(keyRotationProofString(this.gatewayId, newPublicKey, String(timestamp))), privateKey).toString('base64');
+    const res = await this.post(app, '/gateway-api/v1/keys/rotate', { newPublicKey, proof }, { timestamp });
+    if (res.status === 200) {
+      (this as { privateKey: KeyObject }).privateKey = privateKey;
+      (this as { publicKeyB64: string }).publicKeyB64 = newPublicKey;
+    }
+    return res;
   }
 }
 

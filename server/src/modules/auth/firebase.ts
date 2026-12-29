@@ -23,6 +23,11 @@ async function getFirebaseAuth(env: Env) {
   return authPromise;
 }
 
+/** Signs the person out everywhere; `verifyIdToken` below checks for revocation. */
+export async function revokeFirebaseSessions(env: Env, uid: string) {
+  await (await getFirebaseAuth(env)).revokeRefreshTokens(uid);
+}
+
 export async function verifyFirebaseIdToken(env: Env, idToken: string) {
   const auth = await getFirebaseAuth(env);
   try {

@@ -19,6 +19,17 @@ type Adapter interface {
 	Devices(ctx context.Context) (protocol.Devices, error)
 }
 
+// SourceFor returns the data-source label for a gateway kind's device list.
+func SourceFor(kind string) string {
+	switch kind {
+	case "development":
+		return protocol.SourceSimulated
+	case "openwrt":
+		return protocol.SourceReportedByRouter
+	}
+	return protocol.SourceMeasured
+}
+
 var macRe = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
 
 // NormalizeMAC lowercases and validates a MAC; returns "" if invalid,

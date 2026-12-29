@@ -1,5 +1,6 @@
 import {
   ROLE_PERMISSIONS,
+  TELEMETRY_STALE_AFTER_MS,
   type DeviceDto,
   type GatewayCapability,
   type GatewayDto,
@@ -10,6 +11,7 @@ import {
   type TelemetryPointDto,
 } from '@homelink/contracts';
 import type { GatewayDoc } from './gateways/gateway.models';
+import { isOlderVersion } from './gateways/versions';
 import type { HouseholdDoc } from './households/household.models';
 import type { NetworkDeviceDoc, TelemetrySnapshotDoc } from './telemetry/telemetry.models';
 
@@ -52,7 +54,22 @@ export function gatewayDto(g: GatewayDoc, now = new Date()): GatewayDto {
     lastSeenAt: iso(g.lastSeenAt),
     lastTelemetryAt: iso(g.lastTelemetryAt),
     createdAt: g.createdAt.toISOString(),
+    keyRotatedAt: iso(g.keyRotatedAt),
+    bufferedReports: g.bufferedReports ?? null,
+    updateAvailable: !!latestAgentVersion && !!g.agentVersion && isOlderVersion(g.agentVersion, latestAgentVersion),
+    revokedAt: iso(g.revokedAt),
   };
+}
+
+let latestAgentVersion: string | undefined;
+export function configureLatestAgentVersion(v: string | undefined) {
+  latestAgentVersion = v;
+}
+
+/** Second-lowest bit of the first octet set = locally administered (often randomised). */
+export function isLocallyAdministered(mac: string): boolean {
+  const first = Number.parseInt(mac.slice(0, 2), 16);
+  return Number.isFinite(first) && (first & 0x02) === 0x02;
 }
 
 export function maskMac(mac: string): string {
@@ -60,7 +77,14 @@ export function maskMac(mac: string): string {
   return `${parts.slice(0, 3).join(':')}:••:••:${parts[5] ?? '••'}`;
 }
 
-export function deviceDto(d: NetworkDeviceDoc, canSeeIdentifiers: boolean): DeviceDto {
+/** Whether this gateway's device list is recent enough to say who is online now. */
+export function hasFreshInventory(g: Pick<GatewayDoc, 'revokedAt' | 'lastInventoryAt' | 'lastTelemetryAt'>, now = new Date()): boolean {
+  const at = g.lastInventoryAt ?? g.lastTelemetryAt;
+  return !g.revokedAt && !!at && now.getTime() - at.getTime() <= TELEMETRY_STALE_AFTER_MS;
+}
+
+/** @param fresh result of `hasFreshInventory` for the device's gateway. */
+export function deviceDto(d: NetworkDeviceDoc, canSeeIdentifiers: boolean, fresh: boolean): DeviceDto {
   const mac = canSeeIdentifiers ? d.mac : maskMac(d.mac);
   return {
     id: String(d._id),
@@ -74,10 +98,16 @@ export function deviceDto(d: NetworkDeviceDoc, canSeeIdentifiers: boolean): Devi
     connection: d.connection as DeviceDto['connection'],
     band: d.band ?? null,
     signalDbm: d.signalDbm ?? null,
-    online: !!d.online,
+    online: fresh && !!d.online,
+    presence: !fresh ? 'unknown' : d.online ? 'online' : 'offline',
     category: d.category as DeviceDto['category'],
     categorySource: d.categorySource as DeviceDto['categorySource'],
     source: d.source as DeviceDto['source'],
+    identity: d.source === 'simulated' ? 'simulated' : d.label ? 'labelled' : 'discovered',
+    group: d.group ?? null,
+    ownerLabel: d.ownerLabel ?? null,
+    restricted: !!d.restricted,
+    randomizedMac: isLocallyAdministered(d.mac),
     firstSeenAt: d.firstSeenAt.toISOString(),
     lastSeenAt: d.lastSeenAt.toISOString(),
   };
@@ -95,6 +125,7 @@ export function telemetryPointDto(t: TelemetrySnapshotDoc): TelemetryPointDto {
     dnsLatencyMs: t.internet?.dns?.latencyMs ?? null,
     deviceCount: t.deviceCount ?? 0,
     onlineDeviceCount: t.onlineDeviceCount ?? 0,
+    devicesAvailable: t.devicesAvailable !== false,
     devicesSource: (t.devicesSource ?? 'measured') as TelemetryPointDto['devicesSource'],
   };
 }

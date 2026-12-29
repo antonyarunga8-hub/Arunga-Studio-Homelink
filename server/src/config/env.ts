@@ -7,7 +7,8 @@ const bool = z
 
 const envSchema = z
   .object({
-    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    /** Required: a forgotten value must not quietly skip the production checks below. */
+    NODE_ENV: z.enum(['development', 'test', 'production']),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     MONGODB_URI: z.string().min(1),
     CORS_ORIGINS: z
@@ -26,6 +27,25 @@ const envSchema = z
     TELEMETRY_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
     RATE_LIMIT_DISABLED: bool,
     TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(1),
+    /** Public URL of the web app, used in emailed links. */
+    APP_BASE_URL: z.string().url().default('http://localhost:5173'),
+    MAIL_PROVIDER: z.enum(['none', 'dev-outbox']).default('none'),
+    /** Newest released agent version; gateways reporting older versions show "update available". */
+    LATEST_AGENT_VERSION: z
+      .string()
+      .regex(/^\d+\.\d+\.\d+$/)
+      .optional(),
+    /** Optional language-model provider for troubleshooting explanations. Only `none` exists today. */
+    AI_PROVIDER: z.enum(['none']).default('none'),
+    /** In-process background jobs (offline detection, command expiry). */
+    JOBS_ENABLED: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    LOGIN_LOCKOUT_THRESHOLD: z.coerce.number().int().min(3).max(50).default(10),
+    LOGIN_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+    AUDIT_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(365),
+    DEVICE_RETENTION_DAYS: z.coerce.number().int().min(7).max(730).default(90),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {
@@ -37,6 +57,16 @@ const envSchema = z
       }
       if (env.JWT_ACCESS_SECRET.startsWith('replace-with')) {
         ctx.addIssue({ code: 'custom', path: ['JWT_ACCESS_SECRET'], message: 'Placeholder secret used in production' });
+      }
+      if (env.MAIL_PROVIDER === 'dev-outbox') {
+        ctx.addIssue({ code: 'custom', path: ['MAIL_PROVIDER'], message: 'The development outbox cannot be used in production' });
+      }
+      // Browsers would refuse the Secure session cookie, and http links or origins expose tokens.
+      if (env.CORS_ORIGINS.length === 0 || env.CORS_ORIGINS.some((o) => !o.startsWith('https://'))) {
+        ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: 'List the https:// origin(s) of the web app in production' });
+      }
+      if (!env.APP_BASE_URL.startsWith('https://')) {
+        ctx.addIssue({ code: 'custom', path: ['APP_BASE_URL'], message: 'Must be the https:// address of the web app in production' });
       }
       if (env.DEVICE_ID_PEPPER.startsWith('replace-with')) {
         ctx.addIssue({ code: 'custom', path: ['DEVICE_ID_PEPPER'], message: 'Placeholder pepper used in production' });

@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import type { GatewayDto } from '@homelink/contracts';
 import { HealthRing } from '../components/HealthRing';
 import { LatencyChart } from '../components/LatencyChart';
-import { Badge, Button, DevDataBanner, EmptyState, ErrorState, Glass, LoadingState, PageHeader, StatusDot } from '../components/ui';
+import { Badge, ButtonLink, DevDataBanner, EmptyState, ErrorState, Glass, LoadingState, PageHeader, RefreshProblem, StatusDot } from '../components/ui';
 import { duration, ms, relativeTime } from '../lib/format';
 import { useOverview, useTelemetry } from '../lib/queries';
 
@@ -25,7 +25,7 @@ export function OverviewPage() {
   const telemetry = useTelemetry(householdId);
 
   if (overview.isPending) return <LoadingState label="Loading network overview" />;
-  if (overview.isError) return <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />;
+  if (overview.isLoadingError) return <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />;
   const o = overview.data;
   const canPair = o.household.permissions.includes('gateways.enroll');
 
@@ -37,9 +37,7 @@ export function OverviewPage() {
           title="No gateway connected yet"
           action={
             canPair ? (
-              <Link to="gateways?pair=1">
-                <Button>Pair a gateway</Button>
-              </Link>
+              <ButtonLink to="gateways?pair=1">Pair a gateway</ButtonLink>
             ) : undefined
           }
         >
@@ -59,6 +57,7 @@ export function OverviewPage() {
         title="Network overview"
         actions={<p className="text-sm text-muted">Last report {relativeTime(latest?.observedAt)}</p>}
       />
+      <RefreshProblem query={overview} />
       {o.hasDevelopmentData && <DevDataBanner />}
       {latest?.isStale && (
         <div role="status" className="mb-6 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
@@ -106,7 +105,7 @@ export function OverviewPage() {
           </div>
           {telemetry.isPending ? (
             <div className="h-44 animate-pulse rounded-xl bg-surface/10" />
-          ) : telemetry.isError ? (
+          ) : telemetry.isLoadingError ? (
             <p className="text-sm text-bad">Could not load history.</p>
           ) : (
             <LatencyChart points={telemetry.data} />
@@ -122,6 +121,9 @@ export function OverviewPage() {
             <p className="num mt-2 text-4xl font-semibold tracking-tight">
               {o.devices.online}
               <span className="text-lg font-medium text-muted"> / {o.devices.total} online</span>
+              {o.devices.unknown > 0 && (
+                <span className="mt-1 block text-xs font-normal text-muted">{o.devices.unknown} not confirmed: no recent device list from the gateway.</span>
+              )}
             </p>
             <Link to="devices" className="mt-3 inline-block text-sm font-medium text-accent underline-offset-4 hover:underline">
               Explore devices

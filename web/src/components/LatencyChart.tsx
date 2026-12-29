@@ -3,7 +3,8 @@ import type { TelemetryPointDto } from '@homelink/contracts';
 
 /**
  * Latency trend with packet-loss markers. Points where the internet was
- * unreachable are drawn as gaps rather than interpolated. A visually hidden
+ * unreachable, and periods without any report, are drawn as gaps rather than
+ * interpolated. A visually hidden
  * table carries the same data for screen readers.
  */
 export function LatencyChart({ points }: { points: TelemetryPointDto[] }) {
@@ -23,7 +24,15 @@ export function LatencyChart({ points }: { points: TelemetryPointDto[] }) {
     const y = (v: number) => PAD.t + (1 - v / yMax) * (H - PAD.t - PAD.b);
     const segments: string[] = [];
     let cur = '';
-    for (const p of points) {
+    // Three times the usual spacing without a report (at least 5 minutes) is a gap.
+    const times = points.map((p) => new Date(p.observedAt).getTime());
+    const spacing = times.slice(1).map((t, i) => t - times[i]!).sort((a, b) => a - b);
+    const gapMs = Math.max(5 * 60_000, 3 * (spacing[Math.floor(spacing.length / 2)] ?? 0));
+    for (const [i, p] of points.entries()) {
+      if (cur && times[i]! - times[i - 1]! > gapMs) {
+        segments.push(cur);
+        cur = '';
+      }
       if (p.internetReachable && p.medianLatencyMs != null) {
         cur += `${cur ? 'L' : 'M'}${x(p.observedAt).toFixed(1)},${y(p.medianLatencyMs).toFixed(1)}`;
       } else if (cur) {
@@ -37,7 +46,9 @@ export function LatencyChart({ points }: { points: TelemetryPointDto[] }) {
 
   if (!model) return <p className="text-sm text-muted">No measurements in this period yet.</p>;
   const ticks = [0, model.yMax / 2, model.yMax];
-  const fmtTime = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const multiDay = model.t1 - model.t0 > 24 * 3600_000;
+  const fmtTime = (t: number) =>
+    new Date(t).toLocaleString(undefined, { ...(multiDay ? { day: 'numeric', month: 'short' } : {}), hour: '2-digit', minute: '2-digit' });
   const hovered = hover != null ? points[hover] : null;
 
   return (
@@ -87,6 +98,10 @@ export function LatencyChart({ points }: { points: TelemetryPointDto[] }) {
           <g key={i}>
             <path d={`${d}V${H - PAD.b}H${d.match(/M([\d.]+)/)![1]}Z`} fill={`url(#${gradId})`} />
             <path d={d} fill="none" stroke="rgb(var(--accent))" strokeWidth="2" strokeLinejoin="round" />
+            {!d.includes('L') && (
+              // A single measurement between gaps has no line, so mark it.
+              <circle cx={d.slice(1).split(',')[0]} cy={d.split(',')[1]} r="2.5" fill="rgb(var(--accent))" />
+            )}
           </g>
         ))}
         {points.map((p, i) =>
@@ -100,7 +115,7 @@ export function LatencyChart({ points }: { points: TelemetryPointDto[] }) {
       </svg>
       {hovered && (
         <div className="glass pointer-events-none absolute right-2 top-0 px-3 py-2 text-xs" aria-hidden>
-          <div className="text-muted">{new Date(hovered.observedAt).toLocaleTimeString()}</div>
+          <div className="text-muted">{fmtTime(new Date(hovered.observedAt).getTime())}</div>
           <div className="num font-semibold">
             {hovered.internetReachable ? `${Math.round(hovered.medianLatencyMs ?? 0)} ms` : 'Unreachable'} · {Math.round(hovered.packetLossPct)}% loss
           </div>
@@ -118,7 +133,7 @@ export function LatencyChart({ points }: { points: TelemetryPointDto[] }) {
         <tbody>
           {points.slice(-30).map((p) => (
             <tr key={p.observedAt}>
-              <td>{new Date(p.observedAt).toLocaleTimeString()}</td>
+              <td>{fmtTime(new Date(p.observedAt).getTime())}</td>
               <td>{p.internetReachable ? Math.round(p.medianLatencyMs ?? 0) : 'unreachable'}</td>
               <td>{Math.round(p.packetLossPct)}</td>
             </tr>

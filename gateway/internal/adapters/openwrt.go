@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,16 +51,18 @@ type OpenWrt struct {
 	Ubus          UbusRunner
 	LANInterfaces []string
 	LeasesPath    string
+	// Nudge makes the kernel re-check neighbours for the next report. Optional.
+	Nudge func(ips []string)
 }
 
 func NewOpenWrt() *OpenWrt {
-	return &OpenWrt{FS: osFS{}, Ubus: execUbus, LANInterfaces: []string{"br-lan"}, LeasesPath: "/tmp/dhcp.leases"}
+	return &OpenWrt{FS: osFS{}, Ubus: execUbus, LANInterfaces: []string{"br-lan"}, LeasesPath: "/tmp/dhcp.leases", Nudge: NudgeNeighbours}
 }
 
 func (o *OpenWrt) Kind() string { return "openwrt" }
 
 func (o *OpenWrt) Capabilities() []string {
-	return []string{"network.read", "devices.read", "wifi.stations.read", "diagnostics.connectivity", "diagnostics.dns", "diagnostics.latency"}
+	return []string{"network.read", "devices.read", "wifi.stations.read", "diagnostics.connectivity", "diagnostics.dns", "diagnostics.latency", "diagnostics.gateway"}
 }
 
 func (o *OpenWrt) GatewayStats(_ context.Context) protocol.GatewayStats { return ReadProcStats(o.FS) }
@@ -86,7 +90,11 @@ func ReadLeases(fs FS, path string) (map[string]lease, error) {
 		if mac == "" {
 			continue
 		}
-		out[mac] = lease{IP: fields[2], Hostname: SanitizeHostname(fields[3])}
+		ip := fields[2]
+		if net.ParseIP(ip).To4() == nil {
+			ip = "" // one malformed address must not make the cloud reject the report
+		}
+		out[mac] = lease{IP: ip, Hostname: SanitizeHostname(fields[3])}
 	}
 	return out, sc.Err()
 }
@@ -134,7 +142,8 @@ func (o *OpenWrt) WifiStations(ctx context.Context) (map[string]station, error) 
 		}
 		var resp struct {
 			Clients map[string]struct {
-				Signal *int `json:"signal"`
+				Signal     *int  `json:"signal"`
+				Authorized *bool `json:"authorized"`
 			} `json:"clients"`
 		}
 		if err := json.Unmarshal(raw, &resp); err != nil {
@@ -144,6 +153,9 @@ func (o *OpenWrt) WifiStations(ctx context.Context) (map[string]station, error) 
 			m := NormalizeMAC(mac)
 			if m == "" {
 				continue
+			}
+			if c.Authorized != nil && !*c.Authorized {
+				continue // still logging in, or using a wrong password: not on the network
 			}
 			s := station{Band: band}
 			if c.Signal != nil && *c.Signal <= 0 && *c.Signal >= -120 {
@@ -156,11 +168,24 @@ func (o *OpenWrt) WifiStations(ctx context.Context) (map[string]station, error) 
 }
 
 func (o *OpenWrt) Devices(ctx context.Context) (protocol.Devices, error) {
-	leases, leaseErr := ReadLeases(o.FS, o.LeasesPath)
-	arp, arpErr := ReadARP(o.FS, o.LANInterfaces)
-	if leaseErr != nil && arpErr != nil {
-		return protocol.Devices{}, errors.Join(leaseErr, arpErr)
+	// Without the ARP table nobody can be seen as connected, so the list would
+	// wrongly show the whole household offline. Report it as unavailable instead.
+	all, err := ReadARP(o.FS, nil)
+	if err != nil {
+		return protocol.Devices{}, err
 	}
+	leases, _ := ReadLeases(o.FS, o.LeasesPath) // Optional: DHCP may run elsewhere.
+	// Homes with VLANs or a guest network have more than one LAN interface. A
+	// device this router gave an address to is on one of them; anything else
+	// outside the main LAN (such as the provider's equipment) is ignored.
+	var arp []ARPEntry
+	for _, e := range all {
+		_, leased := leases[e.MAC]
+		if leased || len(o.LANInterfaces) == 0 || slices.Contains(o.LANInterfaces, e.Device) {
+			arp = append(arp, e)
+		}
+	}
+	nudge(o.Nudge, arp)
 	stations, _ := o.WifiStations(ctx) // Wi-Fi data is optional: wired-only routers have no hostapd.
 
 	type merged struct{ d protocol.Device }

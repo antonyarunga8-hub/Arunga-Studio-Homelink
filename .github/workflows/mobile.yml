@@ -1,0 +1,279 @@
+name: Mobile
+
+# Branches are tested through their pull request. Testing the push as well would
+# ask for a second scarce macOS runner for the same commit.
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', 'ios/**', 'scripts/ci/**', '.github/workflows/mobile.yml']
+  pull_request:
+    paths: ['android/**', 'ios/**', 'scripts/ci/**', '.github/workflows/mobile.yml']
+  workflow_dispatch:
+    inputs:
+      ios_runner:
+        description: macOS runner for the iOS job (same macOS and Xcode on both)
+        type: choice
+        options: [macos-15-intel, macos-15]
+        default: macos-15-intel
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # On a pull request github.sha is a temporary merge commit; this is the branch commit.
+  HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+defaults:
+  run:
+    shell: bash # adds pipefail, so `| tee` cannot hide a failure
+
+jobs:
+  android:
+    name: Android (unit tests, lint, APKs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          # The default only writes the cache on main, so branches never had one.
+          cache-read-only: false
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v5
+      - name: Android SDK packages
+        timeout-minutes: 5
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0"
+          ./gradlew --version
+      - name: Unit tests
+        timeout-minutes: 15
+        run: ./gradlew testDebugUnitTest
+      - name: Lint
+        timeout-minutes: 10
+        run: ./gradlew lintDebug
+      - name: Build debug APK and instrumented test APK
+        timeout-minutes: 15
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
+      - name: Compile the release app (minified, unsigned)
+        timeout-minutes: 15
+        run: |
+          ./gradlew assembleRelease
+          test -s app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Verify the APKs
+        timeout-minutes: 5
+        run: |
+          bash ../scripts/ci/verify-apks.sh \
+            app/build/outputs/apk/debug/app-debug.apk \
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk | tee verify-apks.log
+          {
+            echo "### Android"
+            echo "- Branch commit: \`$HEAD_SHA\`"
+            echo '```'; cat verify-apks.log; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload APKs
+        uses: actions/upload-artifact@v6
+        with:
+          name: homelink-debug-apk
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test and lint reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-reports
+          path: |
+            android/app/build/reports/
+            android/app/build/test-results/
+          if-no-files-found: warn
+          retention-days: 14
+
+  android-ui:
+    name: Android (UI tests on an emulator)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      IMAGE: system-images;android-34;default;x86_64
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+      - name: Install the emulator
+        timeout-minutes: 10
+        run: |
+          # Lets this user use hardware virtualisation.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$sdk/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0" platform-tools emulator "$IMAGE" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --name ci --package "$IMAGE" --device pixel_6
+      - name: Build the app and its UI tests
+        timeout-minutes: 20
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
+      - name: Start the emulator
+        timeout-minutes: 10
+        run: |
+          nohup "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" wait-for-device
+          until [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
+          for s in window_animation_scale transition_animation_scale animator_duration_scale; do "$adb" shell settings put global "$s" 0; done
+      - name: Run the UI tests
+        timeout-minutes: 15
+        run: |
+          ./gradlew connectedDebugAndroidTest
+          python3 ../scripts/ci/count-junit.py app/build/outputs/androidTest-results/connected | tee ui-tests.log
+          { echo "### Android UI tests (emulator, Android 14)"; cat ui-tests.log; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload UI test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-ui-results
+          path: |
+            android/app/build/reports/androidTests/
+            android/app/build/outputs/androidTest-results/
+            ${{ runner.temp }}/emulator.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  ios:
+    name: iOS (build and test on simulator)
+    # Same macOS, Xcode build and simulators as the arm64 `macos-15` label, from a
+    # separate pool. GitHub often has no free arm64 Mac: docs/CI_CD.md.
+    runs-on: ${{ inputs.ios_runner || 'macos-15-intel' }}
+    timeout-minutes: 60
+    outputs:
+      started: ${{ steps.started.outputs.started }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      XCODEGEN_VERSION: 2.49.1
+      XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Record that a runner was assigned
+        id: started
+        working-directory: /
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+      - name: Toolchain
+        run: |
+          mkdir -p build
+          { sw_vers; uname -m; xcodebuild -version; swift --version; } 2>&1 | tee build/toolchain.log
+      - name: Install XcodeGen
+        timeout-minutes: 5
+        # Homebrew has no prebuilt XcodeGen for Intel. This is the project's own release.
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate
+          xcodebuild -list -project HomeLink.xcodeproj
+      - name: Start an iPhone simulator
+        id: sim
+        timeout-minutes: 10
+        run: |
+          UDID=$(xcrun simctl list devices available -j |
+            python3 ../scripts/ci/pick-simulator.py "$(xcrun --sdk iphonesimulator --show-sdk-version)")
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: Build the app and its tests (no code signing)
+        timeout-minutes: 20
+        run: |
+          xcodebuild build-for-testing -project HomeLink.xcodeproj -scheme HomeLink \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO | tee build/build.log
+          APP=build/DerivedData/Build/Products/Debug-iphonesimulator/HomeLink.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = com.arungastudio.homelink
+          lipo -info "$APP/HomeLink"
+          ditto -c -k --keepParent "$APP" build/HomeLink-simulator.app.zip
+      - name: Run unit and UI tests on the simulator
+        timeout-minutes: 20
+        run: |
+          xcodebuild test-without-building -project HomeLink.xcodeproj -scheme HomeLink \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/HomeLink.xcresult \
+            CODE_SIGNING_ALLOWED=NO | tee build/test.log
+          xcrun xcresulttool get test-results summary --path build/HomeLink.xcresult |
+            python3 ../scripts/ci/check-xcresult.py | tee build/tests.md
+      - name: Compile the release app for iPhone processors (arm64, unsigned)
+        timeout-minutes: 15
+        run: |
+          xcodebuild build -project HomeLink.xcodeproj -scheme HomeLink \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData-device \
+            CODE_SIGNING_ALLOWED=NO | tee build/device-build.log
+          lipo build/DerivedData-device/Build/Products/Release-iphoneos/HomeLink.app/HomeLink -verify_arch arm64
+      - name: Summary
+        run: |
+          {
+            echo "### iOS"
+            echo "- Branch commit: \`$HEAD_SHA\`"
+            cat build/tests.md
+            echo "- Release app compiled for arm64 iPhones (unsigned)"
+            echo '```'; cat build/toolchain.log; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload logs, test results and simulator app
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-results
+          path: |
+            ios/build/*.log
+            ios/build/HomeLink.xcresult
+            ios/build/HomeLink-simulator.app.zip
+          if-no-files-found: warn
+          retention-days: 14
+
+  result:
+    name: Mobile result
+    # Never hides a failure: it only says whether GitHub or the app caused it.
+    needs: [android, android-ui, ios]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check both platforms
+        env:
+          ANDROID: ${{ needs.android.result }}
+          ANDROID_UI: ${{ needs.android-ui.result }}
+          IOS: ${{ needs.ios.result }}
+          IOS_STARTED: ${{ needs.ios.outputs.started }}
+        run: |
+          echo "Android: $ANDROID, Android UI: $ANDROID_UI, iOS: $IOS, commit $HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$IOS" != success ] && [ "$IOS_STARTED" != true ]; then
+            echo "::error title=Infrastructure, not the app::GitHub never gave the iOS job a Mac, so iOS was NOT tested. Use Re-run failed jobs."
+          fi
+          [ "$ANDROID" = success ] && [ "$ANDROID_UI" = success ] && [ "$IOS" = success ]

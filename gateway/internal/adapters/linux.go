@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -28,14 +29,18 @@ type Linux struct {
 	FS FS
 	// LANInterfaces limits discovery to these interfaces (e.g. br-lan). Empty = all.
 	LANInterfaces []string
+	// Nudge makes the kernel re-check neighbours for the next report. Optional.
+	Nudge func(ips []string)
 }
 
-func NewLinux(lan []string) *Linux { return &Linux{FS: osFS{}, LANInterfaces: lan} }
+func NewLinux(lan []string) *Linux {
+	return &Linux{FS: osFS{}, LANInterfaces: lan, Nudge: NudgeNeighbours}
+}
 
 func (l *Linux) Kind() string { return "linux" }
 
 func (l *Linux) Capabilities() []string {
-	return []string{"network.read", "devices.read", "diagnostics.connectivity", "diagnostics.dns", "diagnostics.latency"}
+	return []string{"network.read", "devices.read", "diagnostics.connectivity", "diagnostics.dns", "diagnostics.latency", "diagnostics.gateway"}
 }
 
 func (l *Linux) GatewayStats(_ context.Context) protocol.GatewayStats {
@@ -47,8 +52,18 @@ func (l *Linux) Devices(_ context.Context) (protocol.Devices, error) {
 	if err != nil {
 		return protocol.Devices{}, err
 	}
+	nudge(l.Nudge, entries)
 	items := make([]protocol.Device, 0, len(entries))
+	at := map[string]int{}
 	for _, e := range entries {
+		// A device whose address changed is listed twice: once live, once as a failed lookup.
+		if i, seen := at[e.MAC]; seen {
+			if e.Complete && !items[i].Online {
+				items[i].IPv4, items[i].Online = e.IP, true
+			}
+			continue
+		}
+		at[e.MAC] = len(items)
 		items = append(items, protocol.Device{MAC: e.MAC, IPv4: e.IP, Connection: "unknown", Online: e.Complete})
 	}
 	return protocol.Devices{Items: capDevices(items), Source: protocol.SourceMeasured}, nil
@@ -95,6 +110,35 @@ func ReadARP(fs FS, ifaces []string) ([]ARPEntry, error) {
 		out = append(out, ARPEntry{IP: ip, MAC: mac, Device: dev, Complete: f&0x2 != 0})
 	}
 	return out, sc.Err()
+}
+
+// NudgeNeighbours sends one empty UDP datagram to the discard port of each
+// address. The ARP table keeps showing a device that has left until something
+// tries to reach it; this makes the kernel ask "are you still there?" for
+// entries it has not confirmed lately, so the next report is right. Only
+// private addresses already in the table are contacted: this is not a scan.
+func NudgeNeighbours(ips []string) {
+	for _, ip := range ips {
+		c, err := net.Dial("udp4", net.JoinHostPort(ip, "9"))
+		if err != nil {
+			continue
+		}
+		_, _ = c.Write([]byte{0})
+		_ = c.Close()
+	}
+}
+
+func nudge(f func([]string), entries []ARPEntry) {
+	if f == nil {
+		return
+	}
+	var ips []string
+	for _, e := range entries {
+		if e.Complete && net.ParseIP(e.IP).IsPrivate() && len(ips) < 512 {
+			ips = append(ips, e.IP)
+		}
+	}
+	f(ips)
 }
 
 // ReadProcStats reads uptime, load and memory from /proc. Missing files are
@@ -149,7 +193,15 @@ func readAll(fs FS, name string) (string, error) {
 	return string(b), err
 }
 
+// capDevices applies the protocol's limit of 512 devices. The order is fixed
+// (online first, then by address) so that the same devices are kept each time.
 func capDevices(items []protocol.Device) []protocol.Device {
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].Online != items[j].Online {
+			return items[i].Online
+		}
+		return items[i].MAC < items[j].MAC
+	})
 	if len(items) > 512 {
 		return items[:512]
 	}
