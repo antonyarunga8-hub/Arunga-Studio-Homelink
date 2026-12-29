@@ -18,6 +18,8 @@ Findings and evidence: [ENGINEERING_REVIEW.md](ENGINEERING_REVIEW.md).
   never follows redirects. Deploy the API first.
 - **Web**: device removal, "Load older" lists, device links from notifications,
   hosting security headers.
+- **Mobile CI**: iOS runs on `macos-15-intel` because GitHub is short of arm64
+  Macs; APKs and iOS results are verified and kept; time limits, Gradle caching.
 - **Fixed**: household creation failed on a standalone MongoDB; clearing a
   device name failed on Android.
 

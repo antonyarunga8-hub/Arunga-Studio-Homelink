@@ -62,11 +62,12 @@ xcodebuild test -project HomeLink.xcodeproj -scheme HomeLink \
 Set `HLAPIBaseURL` in `project.yml` for a real server. Signing and release:
 [MOBILE_RELEASE_GUIDE.md](MOBILE_RELEASE_GUIDE.md).
 
-## Tests (written, not run)
+## Tests (run in CI on a simulator, see [CI_CD.md](CI_CD.md))
 
-* `APIClientTests` (5): login stores the refresh token and sends the native
+* `APIClientTests` (6): login stores the refresh token and sends the native
   header; expired access token refreshes once and retries; rejected refresh
-  forgets the token and reports session loss; server error messages surface;
+  forgets the token and reports session loss; an unanswered refresh keeps the
+  session; server error messages surface;
   diagnostics command body and idempotency key.
 * `LogicTests` (6): role grants match the server, invite-token extraction,
   password rules, relative time, masked MACs are not searchable, session

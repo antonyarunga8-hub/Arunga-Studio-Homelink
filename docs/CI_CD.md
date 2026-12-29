@@ -14,12 +14,37 @@ The run for `d61d3c7` (first slice) passed on GitHub. The `phase-2/platform`
 branch has run CI since 2026-12-29; results are in
 [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
 
-## `.github/workflows/mobile.yml` — changes under `android/` or `ios/`, or manual
+## `.github/workflows/mobile.yml` — pull requests and `main`, when mobile files change
+
+Branches are tested through their pull request, not on push as well, so each
+update asks for one macOS runner. A newer commit cancels the older run.
 
 | Job | Runner | Steps |
 | --- | --- | --- |
-| Android | ubuntu-latest | JDK 17 → Gradle wrapper validation → `testDebugUnitTest` → `lintDebug` → `assembleDebug assembleDebugAndroidTest` → upload the debug APK as an artifact |
-| iOS | macos-15 | Install XcodeGen → `xcodegen generate` → choose an available iPhone simulator → `xcodebuild test` with code signing disabled (unit + UI tests) |
+| Android | ubuntu-24.04 | JDK 17, SDK platform 35, build tools 35.0.0 → Gradle wrapper validation → `testDebugUnitTest` → `lintDebug` → `assembleDebug assembleDebugAndroidTest` → `scripts/ci/verify-apks.sh` (alignment, signature, code, package, test target) |
+| iOS | macos-15-intel | Xcode 16.4, XcodeGen 2.49.1 (checksum pinned) → generate the project → start an iPhone simulator that Xcode's SDK supports → `build-for-testing` → `test-without-building` (unit + UI tests) → check the result bundle → compile the unsigned Release app for arm64 iPhones |
+| Mobile result | ubuntu-24.04 | Fails unless both passed; names a missing macOS runner as an infrastructure problem |
+
+Artifacts, kept 14 days: `homelink-debug-apk` (app and test APKs),
+`android-reports` (unit tests and lint), `ios-results` (logs,
+`HomeLink.xcresult`, simulator app). The project has no Swift package
+dependencies, so there is nothing to resolve or cache on iOS.
+
+### Why an Intel Mac
+
+GitHub has been short of arm64 Macs since November 2026. A job that gets none is
+cancelled after 15 minutes with no steps, which a workflow cannot change. That
+happened to 3 of our first 5 iOS attempts. GitHub's image maintainers report the
+shortage on `macos-15` and `macos-26`, and only occasionally on
+`macos-15-intel` ([runner-images issue 15291](https://github.com/actions/runner-images/issues/15291#issuecomment-7035028373)).
+
+`macos-15-intel` is a standard label, free for public repositories, with the same
+macOS, Xcode build (16F6) and simulators. The difference: simulator tests run as
+x86_64. The arm64 compile step covers the iPhone processor, but does not run on it.
+
+**If "Mobile result" says "Infrastructure, not the app":** iOS was not tested. Use
+*Re-run failed jobs*. Once the workflow is on `main`, *Run workflow* can also pick
+the arm64 `macos-15` runner.
 
 Instrumented Android UI tests (`connectedDebugAndroidTest`) need an emulator and
 are not run in CI yet; their APK is built so they compile.
