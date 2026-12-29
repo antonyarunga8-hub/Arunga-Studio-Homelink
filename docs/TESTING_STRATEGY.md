@@ -43,6 +43,11 @@ because they run on clean machines.
 | Android UI tests on an emulator (Android 14) | 4 |
 | iOS unit and UI tests on a simulator | 18 |
 
+First run after the audit's changes, commit `cb8c0d0`
+([Mobile run 7](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52572428369)):
+Node, Go, Android and the Android emulator jobs passed. The iOS job never got a
+Mac, so iOS was not tested on that commit.
+
 Local run on 2026-12-29 (Windows 11): contracts, web, Go and Android unit tests
 passed; Android lint 0 errors, 59 warnings. The API suite was not clean in one go
 on this PC, which was short of memory: the database did not start for three
