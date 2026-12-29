@@ -4,8 +4,30 @@
     {
       "name": "homelink-web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "-w", "web", "--", "--port", "5174", "--strictPort"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "-w",
+        "web",
+        "--",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
       "port": 5174
+    },
+    {
+      "name": "homelink-web-production-build",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "preview",
+        "-w",
+        "web",
+        "--",
+        "--strictPort"
+      ],
+      "port": 4173
     }
   ]
 }

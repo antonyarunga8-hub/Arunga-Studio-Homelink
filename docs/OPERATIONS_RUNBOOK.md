@@ -18,6 +18,7 @@ Applies once deployed (nothing is deployed yet).
 | 429 responses | Rate limiter | Expected under abuse; adjust limits only with review |
 | Startup fails with "Invalid environment configuration" | Message lists each variable | Fix the variable; never disable guards |
 | User locked out | `auth.lockout` in admin audit | Wait `LOGIN_LOCKOUT_MINUTES` or use password reset (once email exists). Re-enabling a disabled user also clears the lockout. |
+| Devices show *not confirmed* | Agent log `device list unavailable` | The agent cannot read the router's device tables; check it runs as root on the router |
 | Commands stay *queued* then *expired* | Gateway offline or old agent (< 0.2.0 has no command support) | Check gateway status and version |
 | A job shows failures | Admin console → Jobs, last error | Fix cause; *Run now* (admin) to retry |
 

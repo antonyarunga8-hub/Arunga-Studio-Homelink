@@ -3,7 +3,7 @@
 Two GitHub Actions workflows. The repository is public, so standard GitHub-hosted
 runners (including macOS) are free.
 
-## `.github/workflows/ci.yml` — every push to `main` and every pull request
+## `.github/workflows/ci.yml` — every push to `main` or `phase-2/**`, and every pull request
 
 | Job | Steps |
 | --- | --- |

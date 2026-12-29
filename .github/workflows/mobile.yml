@@ -2,7 +2,7 @@ name: Mobile
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'phase-2/**']
     paths: ['android/**', 'ios/**', '.github/workflows/mobile.yml']
   pull_request:
     paths: ['android/**', 'ios/**', '.github/workflows/mobile.yml']

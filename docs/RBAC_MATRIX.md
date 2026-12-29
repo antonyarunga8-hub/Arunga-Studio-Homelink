@@ -18,7 +18,7 @@ permission**; clients only hide controls the user cannot use.
 | network.read | ✓ | ✓ | ✓ | ✓ | ✓ |
 | telemetry.read | ✓ | ✓ | ✓ | ✓ | ✓ |
 | devices.read | ✓ | ✓ | ✓ | ✓ | ✓ |
-| devices.update (rename, group, private) | ✓ | ✓ | ✓ | | |
+| devices.update (rename, group, private, remove) | ✓ | ✓ | ✓ | | |
 | devices.read_identifiers (full MAC) | ✓ | ✓ | ✓ | | |
 | gateways.read | ✓ | ✓ | ✓ | ✓ | ✓ |
 | gateways.enroll (pairing codes) | ✓ | ✓ | ✓ | | |

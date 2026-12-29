@@ -36,9 +36,14 @@ Gateways authenticate separately with signed requests (see
 * Clients identify themselves with `X-HL-Client: web | native`. Only `native`
   clients receive the refresh token in the response body; web clients get the
   cookie. The header is required on auth routes.
-* All three clients serialise refreshes (web: a shared promise; Android: a
+* All three clients serialise refreshes (web: a shared promise, and a browser lock so tabs take turns; Android: a
   `Mutex` in `SessionManager`; iOS: the `TokenRefresher` actor) so concurrent
-  401s spend the refresh token once and never trip reuse detection.
+  401s spend the refresh token once and do not trip reuse detection.
+* **No answer is not a rejection.** Only a 401 or 403 from the refresh route ends
+  a session. If the server cannot be reached, the web app offers a retry and the
+  mobile apps open with their saved data (the profile is stored beside the
+  refresh token). A web sign-out that could not reach the server is completed
+  the next time the app opens.
 
 ## Session management
 

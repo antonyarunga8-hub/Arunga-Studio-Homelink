@@ -4,6 +4,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Dates in UTC.
 
 ## Unreleased — branch `phase-2/platform`
 
+### Engineering review, 2026-12-29
+Findings and evidence: [ENGINEERING_REVIEW.md](ENGINEERING_REVIEW.md).
+- **Access**: removing or demoting a member also withdraws their invitations,
+  pairing codes and queued commands; the 50-member limit holds on acceptance;
+  ownership transfer cannot leave two owners.
+- **Sessions**: no refresh-token grace period; reuse is audited; losing the
+  connection no longer signs people out on web, Android or iOS.
+- **Data honesty**: devices show "not confirmed" without a recent list; saved
+  reports never overwrite newer state; charts leave gaps where no reports came.
+- **Agent 0.3.0**: recovers from a lost key-rotation response, keeps reporting
+  when the device list cannot be read, uses the server clock for command expiry,
+  never follows redirects. Deploy the API first.
+- **Web**: device removal, "Load older" lists, device links from notifications,
+  hosting security headers.
+- **Fixed**: household creation failed on a standalone MongoDB; clearing a
+  device name failed on Android.
+
 ### Added
 - **Accounts**: email verification and password reset token flows (email
   delivery not yet available), password change, session list and revocation,

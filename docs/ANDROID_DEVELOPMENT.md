@@ -82,14 +82,18 @@ from the emulator). Release signing: [MOBILE_RELEASE_GUIDE.md](MOBILE_RELEASE_GU
 * `LogicTest` (7): masked MACs not searchable; device filter and sort; role
   grants match server rules; invite token extraction; password rules; relative
   time; session descriptions.
-* `SessionAndApiTest` (7, MockWebServer): login stores the rotating refresh
+* `SessionAndApiTest` (10, MockWebServer): login stores the rotating refresh
   token and sends the native header; an expired access token is refreshed once
   and the request retried; a rejected refresh signs out and forgets the token;
-  offline at start keeps the token; server error messages reach the user;
+  offline at start opens the app with the saved account; signing out forgets
+  it; an unanswered refresh does not sign out; clearing a device name sends null; server error messages reach the user;
   overview falls back to the cache only when offline; commands carry an
   idempotency key.
 * `ComponentsUiTest` (3, instrumented, not run): health ring announced as text;
   development banner says data is simulated; error state offers retry.
+
+If Gradle reports "Unable to delete directory", OneDrive is locking the build
+folder: pause syncing, or keep the repository outside OneDrive.
 
 ## Not included
 

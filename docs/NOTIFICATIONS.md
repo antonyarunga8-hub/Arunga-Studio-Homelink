@@ -22,7 +22,7 @@ Nothing on this page claims email or push delivery works.
 | packet_loss.high (> 20 %) | warning | network.read |
 | device.new | info | devices.read |
 | device.offline (labelled devices only) | info | devices.read |
-| security.gateway (gateway key rotated, gateway removed) | warning | gateways.read |
+| security.gateway (gateway paired, key rotated, gateway removed) | warning | gateways.read |
 | command.completed | info | gateways.read |
 | gateway.update_available | info | gateways.manage |
 | member.changed | info | members.read |
@@ -37,6 +37,9 @@ Source: `NOTIFICATION_TYPES` in `packages/contracts/src/notifications.ts`.
   (`ALERT_THRESHOLDS.cooldownSec`).
 * Each notification has a per-user `dedupeKey` with a unique index, so retries
   and concurrent workers cannot deliver duplicates.
+* When a gateway reconnects and sends saved reports, an internet outage it saw
+  while cut off is added to the history and announced once, in the past tense.
+  Other conditions (DNS, latency, probe loss) are not rebuilt.
 * A gateway is treated as offline after 5 minutes without a heartbeat.
 
 ## Preferences

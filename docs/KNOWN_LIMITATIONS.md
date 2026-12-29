@@ -18,6 +18,12 @@ VERIFIED, IMPLEMENTED NOT VERIFIED, BLOCKED, NOT STARTED.
 
 ## Hosting limits (Render Free, Atlas M0)
 
+* **Web sessions need one site.** With the web app on a Firebase address and the
+  API on a Render address, the session cookie is third-party. Safari and other
+  browsers that block such cookies will sign people out on every reload. Before
+  release, put both under one domain (for example `app.` and `api.` of the same
+  domain). That needs a DNS change and approval.
+
 * The API sleeps when idle on Render Free: the first request after a pause is
   slow; background jobs (offline sweep, command expiry) pause while asleep.
   Gateway status is also computed from last-seen time on read, so it stays
@@ -37,7 +43,7 @@ VERIFIED, IMPLEMENTED NOT VERIFIED, BLOCKED, NOT STARTED.
 * **Connection type** is `unknown` on the Linux adapter (ARP cannot tell Wi-Fi
   from Ethernet).
 * **Mobile apps** cover everyday use; network history charts, activity log,
-  notification preferences, household rename/transfer/deletion, leaving a
+  notification preferences, device removal, household rename/transfer/deletion, leaving a
   household, renaming gateways and the admin console are web-only.
 * **Deleted households** keep a shell record (name, revoked gateway metadata,
   removed memberships) after their data is erased.
@@ -47,5 +53,9 @@ VERIFIED, IMPLEMENTED NOT VERIFIED, BLOCKED, NOT STARTED.
   enforced in CI instead.
 * **Web** has component tests and manual browser checks; no automated browser
   E2E suite or automated accessibility audit.
+* **Outages while a gateway is cut off** are added to the history from its saved
+  reports, but only internet outages, not DNS, latency or probe-loss incidents.
+* **Paging** uses timestamps: entries created in the same millisecond at a page
+  boundary could be skipped.
 * **Agent updates** are manual; the app only shows "update available".
 * **Schema migrations**: none needed so far; no framework in place.

@@ -45,8 +45,9 @@ logged (redaction list in `server/src/infrastructure/logger.ts`).
 |---|---|
 | Access / portability | **Download my data** (web Account page; Android and iOS Account screens) → `GET /api/v1/account/export`, a JSON file with profile, memberships, notification preferences, notifications, active sessions, invitations created and up to 5,000 activity events. Household network data is not included because it belongs to the household; members can see it in the app. |
 | Correction | Edit display name; devices can be renamed by permitted roles. |
-| Deletion | **Delete account** → `POST /api/v1/account/delete` with password and `DELETE`. Blocked (409) if the user owns a household that has other members: transfer ownership first. Households the user owns alone are deleted with everything in them. Sessions, tokens, notifications and preferences are deleted; audit entries remain until their retention ends but are relabelled `deleted-user` with IP removed. |
+| Deletion | **Delete account** → `POST /api/v1/account/delete` with password and `DELETE`. Blocked (409) if the user owns a household that has other members: transfer ownership first. Households the user owns alone are deleted with everything in them. Sessions, tokens, notifications and preferences are deleted; notifications already sent to other members can still show the name until their 90 days end; audit entries remain until their retention ends but are relabelled `deleted-user` with IP removed. |
 | Leave a household | Members page → Leave. |
+| Remove a device | A permitted member can remove it in the web app; its name, settings and history are deleted. If it is still connected it is found again as a new device. |
 | Object to monitoring of a device | A permitted member can mark a device private; owners can remove the gateway. |
 
 ## Transparency to other people at home

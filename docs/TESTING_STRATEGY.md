@@ -9,7 +9,7 @@
 | Gateway agent | `go test` | Adapters against fixtures, ubus allowlist, local gateway check, offline buffer limits and ordering, command allowlist and strict params, expiry and duplicates, signing, revocation, key rotation and crash recovery, backoff, plain-HTTP refusal, probes | `gateway/internal/**/*_test.go` |
 | Android | JUnit + MockWebServer; Compose UI tests | Session handling and refresh, offline cache, command idempotency, business rules; three UI components | `android/app/src/test`, `android/app/src/androidTest` |
 | iOS | XCTest (URLProtocol stub); XCUITest | Same areas as Android | `ios/HomeLinkTests`, `ios/HomeLinkUITests` |
-| Live end-to-end | Node script, real API + MongoDB + compiled Go agent (development adapter) | Journeys 1–15 of the Phase 2 directive | `scripts/e2e-journeys.mjs` |
+| Live end-to-end | Node script, real API + MongoDB + compiled Go agent (development adapter) | Journeys 1–15 of the Phase 2 directive, plus key rotation, device removal and log paging | `scripts/e2e-journeys.mjs` |
 
 **Mocks are labelled.** API tests use `MockGateway` (`server/test/helpers.ts`),
 a Node implementation of the HL1 signer. Go adapter tests use fixture files.
@@ -29,7 +29,31 @@ node scripts/e2e-journeys.mjs <agent> <empty-dir>   # API running with ALLOW_DEV
 Point `MONGOMS_SYSTEM_BINARY` at an existing `mongod` to skip the MongoDB
 download in API tests.
 
-## Latest recorded results
+## Results after the engineering review
+
+Run on 2026-12-29, same PC and tool versions as below, branch `phase-2/platform`.
+
+| Check | Result |
+|---|---|
+| Type check (contracts, server, web) | Pass |
+| Contracts / API / web tests | 25/25, 90/90, 22/22 |
+| Production builds | Pass |
+| Go format, vet, tests; cross-compile for arm, arm64, mipsle, amd64 | Pass; 45 tests |
+| `go test -race` | Not run (no C compiler here); runs in CI |
+| Android unit tests, instrumented-test APK build, lint | 17/17; built; 0 errors, 59 warnings |
+| Android on a device or emulator | Not run |
+| iOS build and tests | Not run (needs macOS) |
+| Live journeys | 55/55 |
+| Live API outage | Web showed the retry screen and recovered; the agent replayed 2 saved reports |
+| Browser check of the production build with its CSP | All household pages open at 375 px without sideways scrolling; no CSP errors |
+| `npm audit`, `govulncheck` | 0 vulnerabilities, none found |
+| GitHub Actions for this branch | Not run (branch not pushed) |
+
+The first live run failed at household creation (HTTP 500). The unit tests had
+missed it because they always use a replica set, and the live run used a
+standalone MongoDB. Fixed, with a standalone test added.
+
+## Results before the review
 
 Run on 2026-12-23, Windows 11, Node 26.15.0, Go 1.27.5, JDK 17.0.21, on branch
 `phase-2/platform` (working tree before the Phase 2 mobile/docs commits).

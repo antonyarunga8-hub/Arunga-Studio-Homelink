@@ -87,7 +87,7 @@ Full table with evidence: [docs/PRODUCT_REQUIREMENTS.md](docs/PRODUCT_REQUIREMEN
 | Rule-based troubleshooting (AI unavailable) | VERIFIED |
 | Web application (all workflows, themes, accessibility basics) | IMPLEMENTED; component tests and manual browser checks, no automated E2E/a11y |
 | OpenWrt adapter and procd service | BLOCKED (needs a physical router; fixture-tested only) |
-| Android app | Built: 14/14 unit tests pass, debug APK produced; IMPLEMENTED, NOT VERIFIED on a device or emulator |
+| Android app | Built: 17/17 unit tests pass, lint has no errors, debug APK produced; IMPLEMENTED, NOT VERIFIED on a device or emulator |
 | iOS app | IMPLEMENTED, NOT VERIFIED (needs the macOS CI run) |
 | Deployment | NOT STARTED (needs approval) |
 

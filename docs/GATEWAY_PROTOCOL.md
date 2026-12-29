@@ -57,12 +57,16 @@ gateways when `ALLOW_DEV_GATEWAYS=false` (`403 dev_gateway_disabled`).
 |---|---|
 | `POST /enroll` | Pairing (unsigned; code-authenticated). 20 requests / 15 min / IP. |
 | `POST /heartbeat` | Liveness, agent version, capabilities, buffered-report count. Response carries server time, pending command count and the latest agent version. |
-| `POST /telemetry` | Internet probes, DNS, gateway stats, device inventory, with a data-source label per section. Strictly validated; a non-development gateway may never send `simulated` data, and a development gateway must. |
-| `POST /commands/poll` | Fetch queued commands (marks them delivered). |
+| `POST /telemetry` | Internet probes, DNS, gateway stats, device inventory, with a data-source label per section. `devices.available: false` means the list could not be read: the server keeps the last list and shows devices as "not confirmed". Repeating a report is harmless. Strictly validated; a non-development gateway may never send `simulated` data, and a development gateway must. |
+| `POST /commands/poll` | Fetch queued commands (marks them delivered). The response includes `serverTime`; the agent judges command expiry by it, not by the router clock. |
 | `POST /commands/:id/result` | Report `succeeded`, `failed` or `rejected` with a per-type validated result. |
 | `POST /keys/rotate` | Key rotation (below). |
 
-All gateway routes share a limit of 120 requests / minute / IP.
+Limits: 600 requests / minute / IP for all gateway routes, and 120 / minute per
+gateway once its signature is verified.
+
+**Upgrade order:** deploy the API before agent 0.3.0. Older servers reject the
+`devices.available` field, which the agent sends only when it cannot read the list.
 
 ## Agent loop
 
@@ -89,7 +93,8 @@ All gateway routes share a limit of 120 requests / minute / IP.
 3. The server checks both signatures, refuses keys already in use, swaps the
    key, records `keyRotatedAt` and audits `gateway.key_rotated`.
 4. The agent promotes the pending key. If it crashed between steps 2 and 4,
-   `RecoverRotation` on start-up tests which key the server accepts and keeps
+   or the response was lost, `RecoverRotation` (on start-up, or as soon as a
+   signature is refused) tests which key the server accepts and keeps
    that one.
 
 ## Commands
@@ -109,6 +114,6 @@ it as a real router.
 |---|---|
 | Signing, replay and skew rejection, revocation, enrollment, telemetry validation | VERIFIED — server integration tests and Go unit tests |
 | Key rotation incl. crash recovery | VERIFIED — Go unit tests; live rotation against the real API on this PC |
-| Offline buffer | VERIFIED — unit tests only (not exercised in a live outage) |
-| Commands end to end | VERIFIED — live run with the development adapter (19/19 checks) |
+| Offline buffer | VERIFIED — unit tests, and a live API outage on this PC (2 saved reports replayed) |
+| Commands end to end | VERIFIED — live run with the development adapter (see [TESTING_STRATEGY.md](TESTING_STRATEGY.md)) |
 | OpenWrt adapter, procd script | NOT VERIFIED on hardware — fixture tests only |
