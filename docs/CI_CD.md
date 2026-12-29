@@ -35,12 +35,15 @@ dependencies, so there is nothing to resolve or cache on iOS.
 GitHub has been short of arm64 Macs since November 2026. A job that gets none is
 cancelled after 15 minutes with no steps, which a workflow cannot change. That
 happened to 3 of our first 5 iOS attempts. GitHub's image maintainers report the
-shortage on `macos-15` and `macos-26`, and only occasionally on
+shortage on `macos-15` and `macos-26`, and occasionally on
 `macos-15-intel` ([runner-images issue 15291](https://github.com/actions/runner-images/issues/15291#issuecomment-7035028373)).
 
 `macos-15-intel` is a standard label, free for public repositories, with the same
 macOS, Xcode build (16F6) and simulators. The difference: simulator tests run as
 x86_64. The arm64 compile step covers the iPhone processor, but does not run on it.
+
+This improves the odds; it does not remove the problem. Of our first two Intel
+attempts, one got a Mac in 4 seconds and one never got a Mac.
 
 **If "Mobile result" says "Infrastructure, not the app":** iOS was not tested. Use
 *Re-run failed jobs*. Once the workflow is on `main`, *Run workflow* can also pick

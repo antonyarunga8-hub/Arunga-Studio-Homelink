@@ -67,6 +67,9 @@ Pull request 1, commit `a69516f`, 2026-12-29:
 | iOS Release compile for arm64 iPhones | unsigned | Pass |
 | Artifacts | `homelink-debug-apk`, `android-reports`, `ios-results` | Uploaded, kept 14 days |
 
+The next commit, `0776594` (docs only), passed on Android, but its iOS job never
+got a Mac and was not tested ([run 5](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52539951928)).
+
 Not covered: instrumented Android tests on an emulator or phone, iOS on a real
 iPhone or an arm64 simulator, signing and store builds.
 
