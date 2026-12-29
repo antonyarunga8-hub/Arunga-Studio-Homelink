@@ -62,9 +62,12 @@ function Profile() {
               onClick={async () => {
                 try {
                   const r = await api<{ emailDelivery: string }>('/api/v1/auth/email/verify/request', { method: 'POST' });
+                  if (r.emailDelivery === 'already_verified') await refreshUser();
                   setVerify(
                     r.emailDelivery === 'sent'
                       ? 'Check your inbox for a verification link.'
+                      : r.emailDelivery === 'already_verified'
+                        ? 'Your email address is already verified.'
                       : 'Email delivery is not set up on this server yet, so no link could be sent.',
                   );
                 } catch (err) {
@@ -128,11 +131,12 @@ function Sessions() {
   const revoke = useRevokeSession();
   const { logoutEverywhere } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
   return (
     <Section eyebrow="Sessions" title="Where you're signed in">
       {sessions.isPending ? (
         <p className="text-sm text-muted">Loading…</p>
-      ) : sessions.isError ? (
+      ) : sessions.isLoadingError ? (
         <InlineError error={sessions.error} />
       ) : (
         <ul className="divide-y divide-line/10">
@@ -154,6 +158,7 @@ function Sessions() {
           ))}
         </ul>
       )}
+      <InlineError error={revoke.error} />
       <div className="mt-4 border-t border-line/10 pt-4">
         <p className="mb-3 text-sm text-muted">Signs you out everywhere, including here. Use this if you think someone else has access to your account.</p>
         <Button
@@ -161,8 +166,11 @@ function Sessions() {
           busy={busy}
           onClick={async () => {
             setBusy(true);
+            setError(null);
             try {
               await logoutEverywhere();
+            } catch (err) {
+              setError(err);
             } finally {
               setBusy(false);
             }
@@ -170,6 +178,11 @@ function Sessions() {
         >
           Sign out everywhere
         </Button>
+        {error != null && (
+          <p role="alert" className="mt-3 text-sm text-bad">
+            Your other sessions are still signed in: {error instanceof Error ? error.message : 'something went wrong.'}
+          </p>
+        )}
       </div>
     </Section>
   );
@@ -215,7 +228,15 @@ function Privacy() {
         >
           Download my data
         </Button>
-        <Button variant="danger" onClick={() => setDeleting(true)}>
+        <Button
+          variant="danger"
+          onClick={() => {
+            setPassword('');
+            setConfirm('');
+            setDeleteError(null);
+            setDeleting(true);
+          }}
+        >
           Delete my account
         </Button>
       </div>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ROLE_PERMISSIONS, type DeviceDto, type HouseholdRole, type TelemetryPointDto } from '@homelink/contracts';
 import { App } from './App';
@@ -175,5 +175,100 @@ describe('LatencyChart', () => {
     const at = (min: number) => ({ observedAt: new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString(), internetReachable: true, medianLatencyMs: 20, packetLossPct: 0 }) as TelemetryPointDto;
     const { container } = render(<LatencyChart points={[at(0), at(1), at(2), at(60), at(61)]} />);
     expect(container.querySelectorAll('path[fill="none"]')).toHaveLength(2);
+  });
+});
+
+describe('readiness audit regressions', () => {
+  const nf: Reply = { status: 404, body: { error: { code: 'not_found', message: 'x' } } };
+
+  it('returns to the invitation after signing in', async () => {
+    sessionStorage.setItem('hl_invite_token', 'c'.repeat(43));
+    stub((p) => {
+      if (p.endsWith('/refresh')) return refused;
+      if (p.endsWith('/login')) return { body: session };
+      if (p.endsWith('/invitations/preview')) return { body: { householdName: 'Beach House', role: 'member', invitedBy: 'Ann', expiresAt: '2099-01-01T00:00:00Z', emailRestricted: false } };
+      return p.endsWith('/households') ? { body: { items: [] } } : nf;
+    });
+    open('/invite');
+    fireEvent.click(await screen.findByRole('link', { name: 'Sign in to continue' }));
+    fireEvent.change(await screen.findByLabelText(/email/i), { target: { value: 'me@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+    expect(await screen.findByText('Beach House')).toBeInTheDocument();
+  });
+
+  it('renews an expired token for account requests, but not for a wrong password', async () => {
+    let fresh = false;
+    stub((p) => {
+      if (p.endsWith('/refresh')) {
+        fresh = true;
+        return { body: session };
+      }
+      return p.endsWith('/sessions') && fresh ? { body: { items: [] } } : refused;
+    });
+    await expect(api('/api/v1/auth/sessions')).resolves.toEqual({ items: [] });
+    calls = [];
+    await expect(api('/api/v1/auth/login', { method: 'POST' })).rejects.toMatchObject({ status: 401 });
+    expect(calls.map((c) => c.path)).toEqual(['/api/v1/auth/login']);
+  });
+
+  it('keeps showing devices when a later refresh fails, and says so', async () => {
+    let fail = false;
+    const h = app('owner', [device()]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    stub((p, m) => (fail && p.endsWith('/devices') ? { status: 500, body: { error: { code: 'x', message: 'x' } } } : h(p, m)));
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/h/h1/devices']}>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect((await screen.findAllByText('Test TV')).length).toBeGreaterThan(0);
+    fail = true;
+    await act(() => qc.refetchQueries({ queryKey: ['devices'] }));
+    expect(await screen.findByText(/^Could not refresh/)).toBeInTheDocument();
+    expect(screen.getAllByText('Test TV').length).toBeGreaterThan(0);
+  });
+
+  it('sends only the device fields that were changed', async () => {
+    const bodies: string[] = [];
+    const h = app('owner', [device()]);
+    stub(h);
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+      if (init?.method !== 'PATCH') return inner(path, init);
+      bodies.push(String(init.body));
+      return new Response(JSON.stringify(device({ label: 'Kitchen TV' })), { status: 200 });
+    });
+    open('/h/h1/devices?device=d1');
+    fireEvent.change(await screen.findByDisplayValue('Test TV'), { target: { value: 'Kitchen TV' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(JSON.parse(bodies[0]!)).toEqual({ label: 'Kitchen TV' });
+  });
+
+  it('lets someone without a household sign out and reach their account', async () => {
+    stub((p) => (p.endsWith('/refresh') ? { body: session } : p.endsWith('/households') ? { body: { items: [] } } : p.endsWith('/logout') ? { status: 204 } : nf));
+    open('/');
+    expect(await screen.findByRole('link', { name: /Account/ })).toHaveAttribute('href', '/account');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+  });
+
+  it('explains a household the person cannot open instead of loading forever', async () => {
+    stub(app('owner', []));
+    open('/h/other/settings');
+    expect(await screen.findByText('This household is not available')).toBeInTheDocument();
+  });
+
+  it('lets a guest leave from settings', async () => {
+    stub(app('viewer', [], (_p, m) => (m === 'DELETE' ? { status: 204 } : nf)));
+    open('/h/h1/settings');
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave this household' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Leave household', hidden: true }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/members/u1'))).toBe(true));
   });
 });

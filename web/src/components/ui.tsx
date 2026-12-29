@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
 import { ApiRequestError } from '../lib/api';
+import { relativeTime } from '../lib/format';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 export { cx };
@@ -23,7 +24,7 @@ export const buttonClass = (variant: Variant = 'primary', className?: string) =>
   cx(
     'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition',
     'disabled:cursor-not-allowed disabled:opacity-50',
-    variant === 'primary' && 'bg-accent text-white shadow-[0_8px_24px_-12px_rgb(var(--accent))] hover:brightness-110',
+    variant === 'primary' && 'bg-accent-strong text-white shadow-[0_8px_24px_-12px_rgb(var(--accent))] hover:brightness-110',
     variant === 'ghost' && 'border border-line/20 text-ink hover:bg-surface/10',
     variant === 'danger' && 'border border-bad/40 text-bad hover:bg-bad/10',
     className,
@@ -144,6 +145,19 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
         </Button>
       )}
     </Glass>
+  );
+}
+
+/** Shown above data that is still on screen although refreshing it failed. */
+export function RefreshProblem({ query }: { query: { isRefetchError: boolean; dataUpdatedAt: number; refetch: () => unknown } }) {
+  if (!query.isRefetchError) return null;
+  return (
+    <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
+      <span>Could not refresh. Showing what was loaded {relativeTime(new Date(query.dataUpdatedAt).toISOString())}.</span>
+      <Button variant="ghost" className="min-h-[36px]" onClick={() => void query.refetch()}>
+        Try again
+      </Button>
+    </div>
   );
 }
 

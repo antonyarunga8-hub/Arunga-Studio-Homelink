@@ -8,7 +8,7 @@ import {
   type NotificationPreferences,
   type NotificationType,
 } from '@homelink/contracts';
-import { Badge, Button, EmptyState, ErrorState, InlineError, LoadMore, LoadingState, PageHeader, Section, Select, cx } from '../components/ui';
+import { Badge, Button, EmptyState, ErrorState, InlineError, LoadMore, LoadingState, PageHeader, RefreshProblem, Section, Select, cx } from '../components/ui';
 import { dateTime, relativeTime } from '../lib/format';
 import { useCurrentHousehold } from '../lib/household';
 import { useMarkAllRead, useMarkNotificationRead, useNotificationPrefs, useNotifications, useSaveNotificationPrefs } from '../lib/queries';
@@ -23,8 +23,8 @@ function Preferences({ householdId }: { householdId: string }) {
     if (prefs.data) setDraft(prefs.data);
   }, [prefs.data]);
 
-  if (prefs.isPending || !draft) return <p className="text-sm text-muted">Loading preferences…</p>;
-  if (prefs.isError) return <InlineError error={prefs.error} />;
+  if (prefs.isLoadingError) return <InlineError error={prefs.error} />;
+  if (!draft) return <p className="text-sm text-muted">Loading preferences…</p>;
   const dirty = JSON.stringify(draft) !== JSON.stringify(prefs.data);
   const toggle = (t: NotificationType) =>
     setDraft({ ...draft, mutedTypes: draft.mutedTypes.includes(t) ? draft.mutedTypes.filter((x) => x !== t) : [...draft.mutedTypes, t] });
@@ -108,6 +108,8 @@ export function NotificationsPage() {
           </div>
         }
       />
+      <RefreshProblem query={list} />
+      <InlineError error={markRead.error ?? markAll.error} />
       <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
         {list.data.items.length === 0 ? (
           <EmptyState title={unreadOnly ? 'No unread notifications' : 'No notifications yet'}>

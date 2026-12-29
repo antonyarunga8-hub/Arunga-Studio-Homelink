@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-do
 import { AppShell } from './components/AppShell';
 import { useAuth } from './lib/auth';
 import { ActivityPage } from './pages/ActivityPage';
-import { LoginPage, RegisterPage } from './pages/AuthPage';
+import { LoginPage, RegisterPage, safeFrom } from './pages/AuthPage';
 import { DevicesPage } from './pages/DevicesPage';
 import { GatewaysPage } from './pages/GatewaysPage';
 import { HomeRedirect, OnboardingPage } from './pages/OnboardingPage';
@@ -18,7 +18,7 @@ import { NetworkPage } from './pages/NetworkPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from './pages/AccountRecoveryPages';
 import { Logo } from './components/Logo';
-import { Button } from './components/ui';
+import { Button, ButtonLink } from './components/ui';
 
 function Splash() {
   return (
@@ -51,19 +51,34 @@ function DeviceLink() {
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
+  const { status, leftOnPurpose } = useAuth();
+  const location = useLocation();
+  if (status === 'loading') return <Splash />;
+  if (status === 'unreachable') return <Unreachable />;
+  // After choosing to sign out, the next person should not land on this person's page.
+  if (status === 'signed-out') return <Navigate to="/login" replace state={leftOnPurpose ? null : { from: location.pathname + location.search }} />;
+  return <>{children}</>;
+}
+
+/** Account settings without a household, for people who do not belong to one (yet). */
+function StandaloneAccount() {
+  return (
+    <main className="mx-auto max-w-5xl px-4 py-8">
+      <ButtonLink to="/" variant="ghost" className="mb-6">
+        Back
+      </ButtonLink>
+      <AccountPage />
+    </main>
+  );
+}
+
+/** Also the one place that sends people on after signing in, so an invitation or link they came from is kept. */
+function PublicOnly({ children }: { children: ReactNode }) {
   const { status } = useAuth();
   const location = useLocation();
   if (status === 'loading') return <Splash />;
   if (status === 'unreachable') return <Unreachable />;
-  if (status === 'signed-out') return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
-  return <>{children}</>;
-}
-
-function PublicOnly({ children }: { children: ReactNode }) {
-  const { status } = useAuth();
-  if (status === 'loading') return <Splash />;
-  if (status === 'unreachable') return <Unreachable />;
-  if (status === 'signed-in') return <Navigate to="/" replace />;
+  if (status === 'signed-in') return <Navigate to={safeFrom(location.state)} replace />;
   return <>{children}</>;
 }
 
@@ -87,6 +102,7 @@ export function App() {
       <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
       <Route path="/" element={<RequireAuth><HomeRedirect /></RequireAuth>} />
       <Route path="/onboarding" element={<RequireAuth><OnboardingPage /></RequireAuth>} />
+      <Route path="/account" element={<RequireAuth><StandaloneAccount /></RequireAuth>} />
       <Route path="/h/:householdId" element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route index element={<OverviewPage />} />
         <Route path="devices" element={<DevicesPage />} />

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { canGrantRole, canManageMember, HOUSEHOLD_ROLES, ROLE_LABELS, type HouseholdRole, type InvitationDto, type MemberDto } from '@homelink/contracts';
-import { Badge, Button, Dialog, ErrorState, InlineError, Input, LoadingState, PageHeader, PermissionDenied, Section, Select } from '../components/ui';
+import { Badge, Button, Dialog, ErrorState, InlineError, Input, LoadingState, PageHeader, PermissionDenied, RefreshProblem, Section, Select } from '../components/ui';
+import { LeaveHousehold } from '../components/LeaveHousehold';
 import { dateTime, relativeTime } from '../lib/format';
 import { useCurrentHousehold } from '../lib/household';
 import { useCreateInvitation, useInvitations, useMembers, useRemoveMember, useRevokeInvitation, useUpdateMember } from '../lib/queries';
@@ -50,7 +50,7 @@ function InviteForm({ householdId, actorRole, onCreated }: { householdId: string
         type="email"
         value={email}
         onChange={(e) => setEmail(e.target.value)}
-        hint="Only an account with this verified email can accept."
+        hint="Only an account with this email can accept. Home Link cannot check yet who owns an address, so still share the link privately."
       />
       <Select label="Expires in" name="hours" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
         <option value={24}>1 day</option>
@@ -77,7 +77,7 @@ function NewInvitationLink({ invitation, onClose }: { invitation: InvitationDto;
         does not send invitation emails yet.
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <code className="block max-w-full overflow-x-auto rounded-lg border border-line/15 bg-black/30 px-3 py-2 font-mono text-xs text-brand-sky">{link}</code>
+        <code className="block max-w-full overflow-x-auto rounded-lg border border-line/15 bg-black/30 px-3 py-2 font-mono text-xs text-ink">{link}</code>
         <Button
           variant="ghost"
           onClick={async () => {
@@ -101,6 +101,7 @@ function NewInvitationLink({ invitation, onClose }: { invitation: InvitationDto;
 
 function MemberRow({ m, actorRole, canManage, householdId, onRemove }: { m: MemberDto; actorRole: HouseholdRole; canManage: boolean; householdId: string; onRemove: (m: MemberDto) => void }) {
   const update = useUpdateMember(householdId);
+  const [next, setNext] = useState<Assignable | null>(null);
   const manageable = canManage && !m.isYou && canManageMember(actorRole, m.role);
   const options = HOUSEHOLD_ROLES.filter((r): r is Assignable => r !== 'owner' && canGrantRole(actorRole, r));
   return (
@@ -123,7 +124,10 @@ function MemberRow({ m, actorRole, canManage, householdId, onRemove }: { m: Memb
               id={`role-${m.userId}`}
               value={m.role}
               disabled={update.isPending}
-              onChange={(e) => update.mutate({ userId: m.userId, role: e.target.value as Assignable })}
+              onChange={(e) => {
+                update.reset();
+                setNext(e.target.value as Assignable);
+              }}
               className="min-h-[40px] rounded-xl border border-line/20 bg-surface/5 px-3 text-sm text-ink"
             >
               {options.map((r) => (
@@ -140,10 +144,24 @@ function MemberRow({ m, actorRole, canManage, householdId, onRemove }: { m: Memb
           <Badge tone={m.role === 'owner' ? 'accent' : 'neutral'}>{ROLE_LABELS[m.role]}</Badge>
         )}
       </div>
-      {update.isError && (
-        <div className="sm:col-span-2">
+      {next && (
+        <Dialog
+          title={`Make ${m.displayName} ${ROLE_LABELS[next]}?`}
+          onClose={() => setNext(null)}
+          actions={
+            <>
+              <Button variant="ghost" onClick={() => setNext(null)} autoFocus>
+                Cancel
+              </Button>
+              <Button busy={update.isPending} onClick={() => update.mutate({ userId: m.userId, role: next }, { onSuccess: () => setNext(null) })}>
+                Change role
+              </Button>
+            </>
+          }
+        >
+          {ROLE_SUMMARY[next]} Invitations and pairing codes they created that this role does not allow stop working.
           <InlineError error={update.error} />
-        </div>
+        </Dialog>
       )}
     </li>
   );
@@ -151,26 +169,24 @@ function MemberRow({ m, actorRole, canManage, householdId, onRemove }: { m: Memb
 
 export function MembersPage() {
   const { householdId, household, can } = useCurrentHousehold();
-  const navigate = useNavigate();
   const members = useMembers(householdId, can('members.read'));
   const invitations = useInvitations(householdId, can('members.invite'));
   const revokeInv = useRevokeInvitation(householdId);
   const remove = useRemoveMember(householdId);
   const [created, setCreated] = useState<InvitationDto | null>(null);
   const [removing, setRemoving] = useState<MemberDto | null>(null);
-  const [leaving, setLeaving] = useState(false);
 
   if (!household) return <LoadingState label="Loading members" />;
   if (!can('members.read')) return <PermissionDenied what="The member list" who="household members" />;
   if (members.isPending) return <LoadingState label="Loading members" />;
-  if (members.isError) return <ErrorState error={members.error} onRetry={() => void members.refetch()} />;
+  if (members.isLoadingError) return <ErrorState error={members.error} onRetry={() => void members.refetch()} />;
 
-  const me = members.data.find((m) => m.isYou);
   const pending = (invitations.data ?? []).filter((i) => i.status === 'pending');
 
   return (
     <>
       <PageHeader eyebrow={household.name} title="Members & access" />
+      <RefreshProblem query={members} />
       <div className="grid gap-4">
         <Section eyebrow={`${members.data.length} member${members.data.length === 1 ? '' : 's'}`} title="People in this household">
           <ul className="divide-y divide-line/10">
@@ -178,11 +194,9 @@ export function MembersPage() {
               <MemberRow key={m.userId} m={m} actorRole={household.role} canManage={can('members.manage')} householdId={householdId} onRemove={setRemoving} />
             ))}
           </ul>
-          {me && me.role !== 'owner' && (
+          {household.role !== 'owner' && (
             <div className="mt-4 border-t border-line/10 pt-4">
-              <Button variant="ghost" onClick={() => setLeaving(true)}>
-                Leave this household
-              </Button>
+              <LeaveHousehold household={household} />
             </div>
           )}
         </Section>
@@ -194,7 +208,7 @@ export function MembersPage() {
             <h3 className="mb-2 mt-6 text-sm font-semibold">Pending invitations</h3>
             {invitations.isPending ? (
               <p className="text-sm text-muted">Loading…</p>
-            ) : invitations.isError ? (
+            ) : invitations.isLoadingError ? (
               <InlineError error={invitations.error} />
             ) : pending.length === 0 ? (
               <p className="text-sm text-muted">No pending invitations.</p>
@@ -215,6 +229,7 @@ export function MembersPage() {
                 ))}
               </ul>
             )}
+            <InlineError error={revokeInv.error} />
           </Section>
         )}
 
@@ -243,10 +258,7 @@ export function MembersPage() {
               <Button
                 variant="danger"
                 busy={remove.isPending}
-                onClick={async () => {
-                  await remove.mutateAsync(removing.userId);
-                  setRemoving(null);
-                }}
+                onClick={() => remove.mutate(removing.userId, { onSuccess: () => setRemoving(null) })}
               >
                 Remove member
               </Button>
@@ -254,32 +266,6 @@ export function MembersPage() {
           }
         >
           They lose access to this household immediately. Their account is not deleted.
-          <InlineError error={remove.error} />
-        </Dialog>
-      )}
-      {leaving && me && (
-        <Dialog
-          title={`Leave ${household.name}?`}
-          onClose={() => setLeaving(false)}
-          actions={
-            <>
-              <Button variant="ghost" onClick={() => setLeaving(false)} autoFocus>
-                Stay
-              </Button>
-              <Button
-                variant="danger"
-                busy={remove.isPending}
-                onClick={async () => {
-                  await remove.mutateAsync(me.userId);
-                  navigate('/', { replace: true });
-                }}
-              >
-                Leave household
-              </Button>
-            </>
-          }
-        >
-          You will need a new invitation to rejoin.
           <InlineError error={remove.error} />
         </Dialog>
       )}

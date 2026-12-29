@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { IncidentDto } from '@homelink/contracts';
 import { LatencyChart } from '../components/LatencyChart';
-import { Badge, EmptyState, ErrorState, LoadMore, LoadingState, PageHeader, PermissionDenied, Section, cx } from '../components/ui';
+import { Badge, EmptyState, ErrorState, LoadMore, LoadingState, PageHeader, PermissionDenied, RefreshProblem, Section, cx } from '../components/ui';
 import { dateTime, duration, ms, relativeTime } from '../lib/format';
 import { useCurrentHousehold } from '../lib/household';
 import { useGateways, useIncidents, useNetworkSummary, useTelemetry } from '../lib/queries';
@@ -41,7 +41,7 @@ export function NetworkPage() {
 
   if (household && !can('network.read')) return <PermissionDenied what="Network history" who="household members" />;
   if (summary.isPending) return <LoadingState label="Loading network history" />;
-  if (summary.isError) return <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />;
+  if (summary.isLoadingError) return <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />;
   const s = summary.data;
   const gwName = (id: string) => gateways.data?.find((g) => g.id === id)?.name ?? 'Gateway';
 
@@ -66,6 +66,7 @@ export function NetworkPage() {
         }
       />
 
+      <RefreshProblem query={summary} />
       {s.reports === 0 ? (
         <EmptyState title="No measurements in this window">
           History appears once a gateway reports. Each report is a real measurement taken by the gateway; nothing is estimated.
@@ -85,7 +86,7 @@ export function NetworkPage() {
           <Section className="lg:col-span-12" title="Latency" eyebrow={`Last ${WINDOWS.find((w) => w.hours === hours)?.label}`}>
             {telemetry.isPending ? (
               <div className="h-44 animate-pulse rounded-xl bg-surface/10" />
-            ) : telemetry.isError ? (
+            ) : telemetry.isLoadingError ? (
               <p className="text-sm text-bad">Could not load latency history.</p>
             ) : (
               <LatencyChart points={telemetry.data} />

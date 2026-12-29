@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth';
 import { useHouseholds, useNotifications } from '../lib/queries';
 import { useTheme } from '../lib/theme';
 import { Wordmark } from './Logo';
-import { cx } from './ui';
+import { ButtonLink, cx, EmptyState, ErrorState } from './ui';
 
 const NAV: { to: string; label: string; end?: boolean; needs?: Permission }[] = [
   { to: '', label: 'Overview', end: true },
@@ -129,7 +129,15 @@ export function AppShell() {
             You are offline. Showing the last data loaded; it will refresh when your connection returns.
           </div>
         )}
-        <Outlet />
+        {households.isLoadingError ? (
+          <ErrorState error={households.error} onRetry={() => void households.refetch()} />
+        ) : households.data && !current ? (
+          <EmptyState title="This household is not available" action={<ButtonLink to="/">Go to your households</ButtonLink>}>
+            It may have been deleted, or you may no longer be a member.
+          </EmptyState>
+        ) : (
+          <Outlet />
+        )}
       </main>
     </div>
   );

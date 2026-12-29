@@ -1,9 +1,10 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { Wordmark } from '../components/Logo';
 import { Button, ErrorState, Glass, Input, LoadingState } from '../components/ui';
+import { useAuth } from '../lib/auth';
 import { useCreateHousehold, useHouseholds } from '../lib/queries';
 
 const schema = z.object({ name: z.string().trim().min(1, 'Give your household a name').max(80) });
@@ -19,6 +20,7 @@ export function HomeRedirect() {
 
 export function OnboardingPage() {
   const create = useCreateHousehold();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const { register, handleSubmit, formState } = useForm<{ name: string }>({ resolver: zodResolver(schema) });
   return (
@@ -52,6 +54,19 @@ export function OnboardingPage() {
           Joining someone else's household? Open the invitation link they sent you instead.
         </p>
       </Glass>
+      <nav aria-label="Account" className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
+        <Link to="/account" className="hover:text-ink">
+          Account & security
+        </Link>
+        {user && user.platformRole !== 'none' && (
+          <Link to="/admin" className="hover:text-ink">
+            Platform admin
+          </Link>
+        )}
+        <button className="hover:text-ink" onClick={() => void logout()}>
+          Sign out
+        </button>
+      </nav>
     </div>
   );
 }

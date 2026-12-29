@@ -27,6 +27,8 @@ interface AuthState {
   /** `unreachable`: the server gave no answer, so we do not know yet whether the session is valid. */
   status: 'loading' | 'signed-in' | 'signed-out' | 'unreachable';
   user: UserDto | null;
+  /** Signed out by their own choice, as opposed to an expired session or a first visit. */
+  leftOnPurpose: boolean;
   /** Tries to restore the session again after "unreachable". */
   retry(): void;
   login(input: LoginInput): Promise<void>;
@@ -45,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const [user, setUser] = useState<UserDto | null>(null);
   const [status, setStatus] = useState<AuthState['status']>('loading');
+  const [leftOnPurpose, setLeftOnPurpose] = useState(false);
 
   const signedOut = useCallback(() => {
     setSession(null);
@@ -53,8 +56,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     qc.clear();
   }, [qc]);
 
+  const leave = useCallback(() => {
+    setLeftOnPurpose(true);
+    signedOut();
+  }, [signedOut]);
+
   const accept = useCallback((s: AuthResponse) => {
     logoutPending.set(false);
+    setLeftOnPurpose(false);
     setSession(s);
     setUser(s.user);
     setStatus('signed-in');
@@ -102,24 +111,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       user,
+      leftOnPurpose,
       retry: () => void restore(),
       login: async (input) => accept(await api<AuthResponse>('/api/v1/auth/login', { method: 'POST', json: input })),
       register: async (input) => accept(await api<AuthResponse>('/api/v1/auth/register', { method: 'POST', json: input })),
       logout: async () => {
         await api('/api/v1/auth/logout', { method: 'POST' }).catch(() => logoutPending.set(true));
-        signedOut();
+        leave();
       },
       logoutEverywhere: async () => {
         await api('/api/v1/auth/sessions/revoke-all', { method: 'POST' });
-        signedOut();
+        leave();
       },
       refreshUser: async () => {
         const r = await api<{ user: UserDto }>('/api/v1/auth/me');
         setUser(r.user);
       },
-      signOutLocally: signedOut,
+      signOutLocally: leave,
     }),
-    [status, user, signedOut, restore, accept],
+    [status, user, leftOnPurpose, leave, restore, accept],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -75,8 +75,15 @@ export function useCreateHousehold() {
 export const useOverview = (hid: string) =>
   useQuery({ queryKey: ['overview', hid], queryFn: () => api<OverviewDto>(`${base(hid)}/overview`), refetchInterval: LIVE });
 
+/** Keeps the page in place while its filter changes, but never shows one household's data under another. */
+const sameHousehold =
+  (hid: string | undefined) =>
+  <T,>(previous: T | undefined, query?: { queryKey: readonly unknown[] }) =>
+    query?.queryKey[1] === hid ? previous : undefined;
+
 export const useTelemetry = (hid: string, hours = 24) =>
   useQuery({
+    placeholderData: sameHousehold(hid),
     queryKey: ['telemetry', hid, hours],
     queryFn: () => api<{ items: TelemetryPointDto[] }>(`${base(hid)}/telemetry?hours=${hours}&limit=300`).then((r) => r.items),
     refetchInterval: LIVE,
@@ -174,9 +181,10 @@ export function useRemoveMember(hid: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (userId: string) => api<void>(`${base(hid)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
+    // Waits for the household list: whoever just left must not be sent back to it.
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['members', hid] });
-      void qc.invalidateQueries({ queryKey: ['households'] });
+      return qc.invalidateQueries({ queryKey: ['households'] });
     },
   });
 }
@@ -214,6 +222,7 @@ export const acceptInvitation = (token: string) =>
 
 export const useNetworkSummary = (hid: string, hours = 24) =>
   useQuery({
+    placeholderData: sameHousehold(hid),
     queryKey: ['summary', hid, hours],
     queryFn: () => api<NetworkSummaryDto>(`${base(hid)}/network/summary?hours=${hours}`),
     refetchInterval: LIVE,
@@ -227,6 +236,7 @@ export const useTroubleshoot = (hid: string) =>
     queryKey: ['troubleshoot', hid],
     queryFn: () =>
       api<{ report: TroubleshootReport; ai: { available: boolean; provider: string; reason: string | null } }>(`${base(hid)}/troubleshoot`),
+    refetchInterval: 60_000,
   });
 
 export const useDevice = (hid: string, deviceId: string) =>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROLE_LABELS } from '@homelink/contracts';
 import { Button, ButtonLink, Dialog, InlineError, Input, LoadingState, PageHeader, Section, Select } from '../components/ui';
+import { LeaveHousehold } from '../components/LeaveHousehold';
 import { useCurrentHousehold } from '../lib/household';
 import { useDeleteHousehold, useMembers, useTransferOwnership, useUpdateHousehold } from '../lib/queries';
 
@@ -17,9 +18,15 @@ export function SettingsPage() {
   const members = useMembers(householdId, can('household.transfer'));
   const [name, setName] = useState<string | null>(null);
   const [tz, setTz] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'delete' | 'transfer' | null>(null);
+  const [dialog, setDialogState] = useState<'delete' | 'transfer' | null>(null);
   const [confirmName, setConfirmName] = useState('');
   const [newOwner, setNewOwner] = useState('');
+  /** Every dialog starts empty: a name typed for one must not pre-confirm another. */
+  const setDialog = (next: 'delete' | 'transfer' | null) => {
+    setConfirmName('');
+    setNewOwner('');
+    setDialogState(next);
+  };
 
   if (!household) return <LoadingState label="Loading settings" />;
   const currentName = name ?? household.name;
@@ -47,7 +54,7 @@ export function SettingsPage() {
               }}
             >
               <Input label="Household name" name="householdName" value={currentName} maxLength={80} onChange={(e) => setName(e.target.value)} />
-              <Select label="Time zone" name="timezone" value={currentTz} onChange={(e) => setTz(e.target.value)} hint="Used for times in alerts and history.">
+              <Select label="Time zone" name="timezone" value={currentTz} onChange={(e) => setTz(e.target.value)} hint="Saved with the household. Times are shown in the time zone of the device you are using.">
                 {timezones.map((t) => (
                   <option key={t} value={t}>
                     {t.replace(/_/g, ' ')}
@@ -70,6 +77,11 @@ export function SettingsPage() {
               <dt className="text-muted">Your role</dt>
               <dd>{ROLE_LABELS[household.role]}</dd>
             </dl>
+          )}
+          {household.role !== 'owner' && (
+            <div className="mt-5 border-t border-line/10 pt-4">
+              <LeaveHousehold household={household} />
+            </div>
           )}
         </Section>
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DIAGNOSTIC_CHECKS, type CommandDto, type DiagnosticCheck, type TroubleshootFinding } from '@homelink/contracts';
-import { Badge, Button, EmptyState, ErrorState, InlineError, Input, LoadMore, LoadingState, PageHeader, PermissionDenied, Section, Select } from '../components/ui';
+import { Badge, Button, EmptyState, ErrorState, InlineError, Input, LoadMore, LoadingState, PageHeader, PermissionDenied, RefreshProblem, Section, Select } from '../components/ui';
 import { dateTime, ms, relativeTime } from '../lib/format';
 import { useCurrentHousehold } from '../lib/household';
 import { useCancelCommand, useCommands, useGateways, useQueueCommand, useTroubleshoot } from '../lib/queries';
@@ -103,6 +103,7 @@ export function CommandHistory({ householdId, gatewayId, canRun }: { householdId
         );
       })}
     </ol>
+    <InlineError error={cancel.error} />
     <LoadMore list={commands} />
     </>
   );
@@ -119,6 +120,7 @@ function RunDiagnostics({ householdId }: { householdId: string }) {
   const gw = usable.find((g) => g.id === selected);
 
   if (gateways.isPending) return <p className="text-sm text-muted">Loading gateways…</p>;
+  if (gateways.isLoadingError) return <InlineError error={gateways.error} />;
   if (usable.length === 0) {
     return (
       <p className="text-sm text-muted">
@@ -185,7 +187,7 @@ export function DiagnosticsPage() {
 
   if (household && !can('network.read')) return <PermissionDenied what="Diagnostics" who="household members" />;
   if (report.isPending) return <LoadingState label="Analysing your network" />;
-  if (report.isError) return <ErrorState error={report.error} onRetry={() => void report.refetch()} />;
+  if (report.isLoadingError) return <ErrorState error={report.error} onRetry={() => void report.refetch()} />;
   const { report: r, ai } = report.data;
 
   return (
@@ -199,6 +201,7 @@ export function DiagnosticsPage() {
           </Button>
         }
       />
+      <RefreshProblem query={report} />
       <div className="grid gap-4 xl:grid-cols-[1.1fr_1fr]">
         <Section eyebrow="Guided troubleshooting" title={r.summary}>
           {r.findings.length === 0 ? (

@@ -96,7 +96,7 @@ export function InvitePage() {
               <dt className="text-muted">Expires</dt>
               <dd>{relativeTime(preview.expiresAt)}</dd>
             </dl>
-            {preview.emailRestricted && <p className="text-xs text-muted">This invitation is for a specific, verified email address.</p>}
+            {preview.emailRestricted && <p className="text-xs text-muted">This invitation is for one specific email address.</p>}
             <div className="flex flex-wrap gap-3">
               <Button
                 busy={busy}

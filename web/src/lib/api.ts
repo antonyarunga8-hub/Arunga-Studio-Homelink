@@ -99,6 +99,9 @@ export function refreshSession(): Promise<AuthResponse | null> {
   return refreshing;
 }
 
+/** Endpoints where a 401 is the answer itself, not an expired access token. */
+const NO_REFRESH = /^\/api\/v1\/auth\/(login|register|refresh|logout|password\/reset|email\/verify\/confirm)/;
+
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   let res: Response;
   try {
@@ -106,7 +109,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   } catch {
     throw unreachable();
   }
-  if (res.status === 401 && !path.startsWith('/api/v1/auth/')) {
+  if (res.status === 401 && !NO_REFRESH.test(path)) {
     const session = await refreshSession();
     // Another tab may have signed in as someone else: never mix two people's data.
     if (!session || (sessionUserId && session.user.id !== sessionUserId)) {

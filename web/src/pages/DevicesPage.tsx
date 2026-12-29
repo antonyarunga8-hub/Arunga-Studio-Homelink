@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { DEVICE_CATEGORIES, type DeviceDto } from '@homelink/contracts';
-import { Badge, Button, Dialog, EmptyState, ErrorState, Glass, LoadingState, PageHeader, StatusDot, cx } from '../components/ui';
+import { Badge, Button, Dialog, EmptyState, ErrorState, Glass, LoadingState, PageHeader, RefreshProblem, StatusDot, cx } from '../components/ui';
 import { CATEGORY_LABELS, dateTime, relativeTime } from '../lib/format';
 import { useDevice, useDevices, useHouseholds, useRemoveDevice, useUpdateDevice } from '../lib/queries';
 
@@ -41,7 +41,7 @@ export function DevicesPage() {
   }, [devices.data, query, filter]);
 
   if (devices.isPending) return <LoadingState label="Loading devices" />;
-  if (devices.isError) return <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />;
+  if (devices.isLoadingError) return <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />;
 
   const active = devices.data.find((d) => d.id === selected) ?? null;
   const unconfirmed = devices.data.some((d) => d.presence === 'unknown');
@@ -50,6 +50,7 @@ export function DevicesPage() {
   return (
     <>
       <PageHeader eyebrow={household?.name} title="Connected devices" actions={simulated ? <Badge tone="warn">Simulated development data</Badge> : undefined} />
+      <RefreshProblem query={devices} />
       {unconfirmed && (
         <div role="status" className="mb-4 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
           Some devices are not confirmed: their gateway has not sent a recent device list, so Home Link cannot say whether they are connected.
@@ -164,17 +165,20 @@ function DeviceDetail({
   }, []);
   const update = useUpdateDevice(householdId);
   const detail = useDevice(householdId, device.id);
+  // What the form was filled from. Only fields the person changed are sent, so an
+  // open form never undoes what someone else saved meanwhile (such as "Private").
+  const [base, setBase] = useState(device);
   const [label, setLabel] = useState(device.label ?? '');
   const [category, setCategory] = useState(device.category);
   const [group, setGroup] = useState(device.group ?? '');
   const [ownerLabel, setOwnerLabel] = useState(device.ownerLabel ?? '');
   const [restricted, setRestricted] = useState(device.restricted);
   const dirty =
-    label.trim() !== (device.label ?? '') ||
-    category !== device.category ||
-    group.trim() !== (device.group ?? '') ||
-    ownerLabel.trim() !== (device.ownerLabel ?? '') ||
-    restricted !== device.restricted;
+    label.trim() !== (base.label ?? '') ||
+    category !== base.category ||
+    group.trim() !== (base.group ?? '') ||
+    ownerLabel.trim() !== (base.ownerLabel ?? '') ||
+    restricted !== base.restricted;
 
   return (
     <Glass className="p-6" aria-labelledby="device-title">
@@ -229,7 +233,7 @@ function DeviceDetail({
         <p className="eyebrow mb-2">Recent connection history</p>
         {detail.isPending ? (
           <p className="text-sm text-muted">Loading…</p>
-        ) : detail.isError ? (
+        ) : detail.isLoadingError ? (
           <p className="text-sm text-bad">Could not load history.</p>
         ) : detail.data.events.length === 0 ? (
           <p className="text-sm text-muted">No changes recorded yet.</p>
@@ -253,14 +257,22 @@ function DeviceDetail({
           className="mt-6 grid gap-3 border-t border-line/10 pt-5"
           onSubmit={(e) => {
             e.preventDefault();
-            update.mutate({
-              id: device.id,
-              label: label.trim() ? label.trim() : null,
-              category,
-              group: group.trim() ? group.trim() : null,
-              ownerLabel: ownerLabel.trim() ? ownerLabel.trim() : null,
-              ...(canRestrict ? { restricted } : {}),
-            });
+            update.mutate(
+              {
+                id: device.id,
+                ...(label.trim() !== (base.label ?? '') ? { label: label.trim() || null } : {}),
+                ...(category !== base.category ? { category } : {}),
+                ...(group.trim() !== (base.group ?? '') ? { group: group.trim() || null } : {}),
+                ...(ownerLabel.trim() !== (base.ownerLabel ?? '') ? { ownerLabel: ownerLabel.trim() || null } : {}),
+                ...(canRestrict && restricted !== base.restricted ? { restricted } : {}),
+              },
+              {
+                onSuccess: (saved) => {
+                  setBase(saved);
+                  setRestricted(saved.restricted);
+                },
+              },
+            );
           }}
         >
           <label className="text-sm font-medium" htmlFor="device-label">

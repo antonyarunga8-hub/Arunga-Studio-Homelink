@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { loginSchema, registerSchema, type LoginInput, type RegisterInput } from '@homelink/contracts';
 import { useAuth } from '../lib/auth';
 import { ApiRequestError } from '../lib/api';
@@ -41,14 +41,13 @@ function errorText(err: unknown) {
 }
 
 /** Only same-app paths are accepted as a post-login destination (no open redirects). */
-function safeFrom(state: unknown): string {
+export function safeFrom(state: unknown): string {
   const from = (state as { from?: unknown } | null)?.from;
   return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : '/';
 }
 
 export function LoginPage() {
   const { login } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const [formError, setFormError] = useState<string | null>(null);
   const [expired] = useState(() => {
@@ -74,8 +73,7 @@ export function LoginPage() {
         onSubmit={handleSubmit(async (v) => {
           setFormError(null);
           try {
-            await login(v);
-            navigate(safeFrom(location.state), { replace: true });
+            await login(v); // PublicOnly then sends them on
           } catch (e) {
             setFormError(errorText(e));
           }
@@ -107,7 +105,6 @@ export function LoginPage() {
 
 export function RegisterPage() {
   const { register: signUp } = useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const [formError, setFormError] = useState<string | null>(null);
   const { register, handleSubmit, formState } = useForm<RegisterInput>({ resolver: zodResolver(registerSchema) });
@@ -119,8 +116,7 @@ export function RegisterPage() {
         onSubmit={handleSubmit(async (v) => {
           setFormError(null);
           try {
-            await signUp(v);
-            navigate(safeFrom(location.state), { replace: true });
+            await signUp(v); // PublicOnly then sends them on
           } catch (e) {
             setFormError(errorText(e));
           }
@@ -146,7 +142,7 @@ export function RegisterPage() {
         </Button>
         <p className="text-sm text-muted">
           Already have an account?{' '}
-          <Link className="font-medium text-accent underline-offset-4 hover:underline" to="/login">
+          <Link className="font-medium text-accent underline-offset-4 hover:underline" to="/login" state={location.state}>
             Sign in
           </Link>
         </p>

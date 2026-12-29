@@ -1,22 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { COMMAND_DEFINITIONS, type CommandType, type EnrollmentDto, type GatewayDto } from '@homelink/contracts';
-import { Badge, Button, Dialog, EmptyState, ErrorState, Glass, InlineError, Input, LoadingState, PageHeader, StatusDot } from '../components/ui';
+import { Badge, Button, Dialog, EmptyState, ErrorState, Glass, InlineError, Input, LoadingState, PageHeader, RefreshProblem, Select, StatusDot } from '../components/ui';
 import { dateTime, relativeTime } from '../lib/format';
 import { useCreateEnrollment, useGateways, useHouseholds, useQueueCommand, useRenameGateway, useRevokeGateway } from '../lib/queries';
 import { CommandHistory } from './DiagnosticsPage';
 import { gatewayTone } from './OverviewPage';
 
-const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:4000';
+/** Without a configured address the web app and the API share one origin, except on a developer's machine. */
+const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL as string | undefined) || (import.meta.env.DEV ? 'http://localhost:4000' : window.location.origin);
+
+/** Re-renders every so often so that "3 minutes ago" keeps counting. */
+function useTick(ms = 15_000) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+}
 
 function PairingPanel({ householdId, onClose }: { householdId: string; onClose: () => void }) {
   const create = useCreateEnrollment(householdId);
   const [name, setName] = useState('Home gateway');
   const [enrollment, setEnrollment] = useState<EnrollmentDto | null>(null);
   const [copied, setCopied] = useState(false);
+  const [adapter, setAdapter] = useState<'openwrt' | 'linux'>('openwrt');
+  const expired = !!enrollment && new Date(enrollment.expiresAt).getTime() <= Date.now();
 
   const command = enrollment
-    ? `homelink-agent enroll --api ${API_ORIGIN} --code ${enrollment.enrollmentCode} --adapter openwrt`
+    ? `homelink-agent enroll --api ${API_ORIGIN} --code ${enrollment.enrollmentCode} --adapter ${adapter}`
     : '';
 
   return (
@@ -34,6 +46,10 @@ function PairingPanel({ householdId, onClose }: { householdId: string; onClose: 
           }}
         >
           <Input label="Gateway name" name="gatewayName" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+          <Select label="Where will the agent run?" name="adapter" value={adapter} onChange={(e) => setAdapter(e.target.value as 'openwrt' | 'linux')}>
+            <option value="openwrt">OpenWrt router</option>
+            <option value="linux">Linux computer or Raspberry Pi</option>
+          </Select>
           <p className="text-sm text-muted">
             Once paired, members of this household can see the devices on this network, including devices used by other people at home. Let them know, and use Home Link only on networks you are responsible for.
           </p>
@@ -47,6 +63,16 @@ function PairingPanel({ householdId, onClose }: { householdId: string; onClose: 
             </Button>
           </div>
         </form>
+      ) : expired ? (
+        <div className="mt-4 grid justify-items-start gap-4">
+          <p role="status">This code has expired. If your gateway is already paired, it appears below.</p>
+          <div className="flex gap-3">
+            <Button onClick={() => setEnrollment(null)}>Get a new code</Button>
+            <Button variant="ghost" onClick={onClose}>
+              Done
+            </Button>
+          </div>
+        </div>
       ) : (
         <div className="mt-4 grid gap-4">
           <div>
@@ -60,7 +86,7 @@ function PairingPanel({ householdId, onClose }: { householdId: string; onClose: 
             <li>Run this command on the gateway. It creates a device key that never leaves the gateway.</li>
           </ol>
           <div className="flex flex-wrap items-center gap-3">
-            <code className="block max-w-full overflow-x-auto rounded-xl border border-line/15 bg-black/30 px-3 py-2.5 font-mono text-xs text-brand-sky">{command}</code>
+            <code className="block max-w-full overflow-x-auto rounded-xl border border-line/15 bg-black/30 px-3 py-2.5 font-mono text-xs text-ink">{command}</code>
             <Button
               variant="ghost"
               onClick={async () => {
@@ -90,7 +116,7 @@ function PairingPanel({ householdId, onClose }: { householdId: string; onClose: 
   );
 }
 
-function ConfirmRevoke({ gateway, onConfirm, onCancel, busy }: { gateway: GatewayDto; onConfirm: () => void; onCancel: () => void; busy: boolean }) {
+function ConfirmRevoke({ gateway, onConfirm, onCancel, busy, error }: { gateway: GatewayDto; onConfirm: () => void; onCancel: () => void; busy: boolean; error: unknown }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -109,6 +135,7 @@ function ConfirmRevoke({ gateway, onConfirm, onCancel, busy }: { gateway: Gatewa
         Its device key is revoked immediately and it can no longer send data. Existing history stays until it expires. To use the
         gateway again, decommission it locally and pair it with a new code.
       </p>
+      <InlineError error={error} />
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="ghost" onClick={onCancel} autoFocus>
           Keep gateway
@@ -123,6 +150,7 @@ function ConfirmRevoke({ gateway, onConfirm, onCancel, busy }: { gateway: Gatewa
 
 export function GatewaysPage() {
   const { householdId = '' } = useParams();
+  useTick();
   const [params, setParams] = useSearchParams();
   const gateways = useGateways(householdId);
   const household = useHouseholds().data?.find((h) => h.id === householdId);
@@ -133,7 +161,7 @@ export function GatewaysPage() {
   const pairing = params.get('pair') === '1' && canPair;
 
   if (gateways.isPending) return <LoadingState label="Loading gateways" />;
-  if (gateways.isError) return <ErrorState error={gateways.error} onRetry={() => void gateways.refetch()} />;
+  if (gateways.isLoadingError) return <ErrorState error={gateways.error} onRetry={() => void gateways.refetch()} />;
 
   return (
     <>
@@ -142,6 +170,7 @@ export function GatewaysPage() {
         title="Gateways"
         actions={canPair && !pairing ? <Button onClick={() => setParams({ pair: '1' })}>Pair a gateway</Button> : undefined}
       />
+      <RefreshProblem query={gateways} />
       {pairing && <PairingPanel householdId={householdId} onClose={() => setParams({})} />}
       {gateways.data.length === 0 && !pairing ? (
         <EmptyState title="No gateways yet">A gateway is the secure bridge between your router and Home Link.</EmptyState>
@@ -155,7 +184,10 @@ export function GatewaysPage() {
               canRemove={canRemove}
               canManage={household?.permissions.includes('gateways.manage') ?? false}
               can={(p) => household?.permissions.includes(p as never) ?? false}
-              onRemove={() => setConfirming(g)}
+              onRemove={() => {
+                revoke.reset();
+                setConfirming(g);
+              }}
             />
           ))}
         </div>
@@ -165,10 +197,8 @@ export function GatewaysPage() {
           gateway={confirming}
           busy={revoke.isPending}
           onCancel={() => setConfirming(null)}
-          onConfirm={async () => {
-            await revoke.mutateAsync(confirming.id);
-            setConfirming(null);
-          }}
+          error={revoke.error}
+          onConfirm={() => revoke.mutate(confirming.id, { onSuccess: () => setConfirming(null) })}
         />
       )}
     </>
@@ -289,7 +319,7 @@ function GatewayCard({
             ))}
           </div>
           <InlineError error={queue.error} />
-          {queue.isSuccess && <p role="status" className="mt-2 text-sm text-muted">Sent. The gateway picks it up within about 30 seconds.</p>}
+          {queue.isSuccess && <p role="status" className="mt-2 text-sm text-muted">{g.status === 'online' ? 'Sent. The gateway picks it up within about 30 seconds.' : `Saved. The gateway is ${g.status}; if it does not reconnect within 10 minutes the request expires.`}</p>}
         </div>
       )}
       {!supportsCommands && g.status !== 'revoked' && (
@@ -330,10 +360,7 @@ function GatewayCard({
               <Button
                 variant="danger"
                 busy={queue.isPending}
-                onClick={async () => {
-                  await queue.mutateAsync({ gatewayId: g.id, type: 'agent.restart', params: {}, confirm: true });
-                  setConfirmRestart(false);
-                }}
+                onClick={() => queue.mutate({ gatewayId: g.id, type: 'agent.restart', params: {}, confirm: true }, { onSuccess: () => setConfirmRestart(false) })}
               >
                 Restart agent
               </Button>
@@ -342,6 +369,7 @@ function GatewayCard({
         >
           Only the Home Link monitoring agent restarts. Your router and internet connection are not restarted, but monitoring pauses for a
           few seconds. This is recorded in the activity log.
+          <InlineError error={queue.error} />
         </Dialog>
       )}
     </Glass>
