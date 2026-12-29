@@ -1,6 +1,6 @@
 import { createApp } from './app';
 import { loadEnv } from './config/env';
-import { connectDatabase, disconnectDatabase, ensureRetentionIndexes } from './infrastructure/database';
+import { connectDatabase, disconnectDatabase, ensureRetentionIndexes, ensureSchemaIndexes } from './infrastructure/database';
 import { registerBackgroundJobs } from './jobs';
 import { startJobs, stopJobs } from './infrastructure/jobs';
 import { logger } from './infrastructure/logger';
@@ -8,6 +8,7 @@ import { logger } from './infrastructure/logger';
 async function main() {
   const env = loadEnv();
   await connectDatabase(env.MONGODB_URI);
+  await ensureSchemaIndexes();
   await ensureRetentionIndexes(env.TELEMETRY_RETENTION_DAYS, env.AUDIT_RETENTION_DAYS, env.DEVICE_RETENTION_DAYS);
   const app = createApp(env);
   registerBackgroundJobs();

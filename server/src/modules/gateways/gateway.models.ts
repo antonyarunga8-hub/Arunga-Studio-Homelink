@@ -1,5 +1,6 @@
 import { Schema, model, type InferSchemaType, type Types } from 'mongoose';
 import { GATEWAY_CAPABILITIES, GATEWAY_KINDS } from '@homelink/contracts';
+import { HttpError } from '../../lib/errors';
 
 const gatewaySchema = new Schema(
   {
@@ -34,6 +35,15 @@ gatewaySchema.index({ revokedAt: 1, lastSeenAt: 1 });
 
 export type GatewayDoc = InferSchemaType<typeof gatewaySchema> & { _id: Types.ObjectId; createdAt: Date };
 export const Gateway = model('Gateway', gatewaySchema, 'gateways');
+
+/** Bounds the telemetry one household can store. */
+export const MAX_GATEWAYS_PER_HOUSEHOLD = 10;
+
+export async function assertRoomForGateway(householdId: Types.ObjectId) {
+  if ((await Gateway.countDocuments({ householdId, revokedAt: null })) >= MAX_GATEWAYS_PER_HOUSEHOLD) {
+    throw new HttpError(409, 'limit_reached', `A household can have up to ${MAX_GATEWAYS_PER_HOUSEHOLD} gateways. Remove one first.`);
+  }
+}
 
 /** One-time, short-lived pairing codes. Stored as hashes only. */
 const enrollmentSchema = new Schema(

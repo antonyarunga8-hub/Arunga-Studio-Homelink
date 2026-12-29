@@ -28,7 +28,7 @@ import { isOlderVersion } from './versions';
 import { audit } from '../audit/audit';
 import { HEARTBEAT_INTERVAL_SEC, TELEMETRY_INTERVAL_SEC } from '../dto';
 import { ingestTelemetry } from '../telemetry/ingest';
-import { Gateway, GatewayEnrollment } from './gateway.models';
+import { assertRoomForGateway, Gateway, GatewayEnrollment } from './gateway.models';
 
 /** Machine-to-machine API used only by Home Link gateway agents. */
 export function gatewayApiRoutes(env: Env): Router {
@@ -63,6 +63,8 @@ export function gatewayApiRoutes(env: Env): Router {
     if (await Gateway.exists({ publicKey: input.publicKey })) throw conflict('This device key is already enrolled');
 
     const now = new Date();
+    const offered = await GatewayEnrollment.findOne({ codeHash: sha256Hex(input.enrollmentCode), usedAt: null, expiresAt: { $gt: now } }).select('householdId').lean();
+    if (offered) await assertRoomForGateway(offered.householdId);
     const enrollment = await GatewayEnrollment.findOneAndUpdate(
       // Brute force is bounded by ~60 bits of code entropy, a 15-minute lifetime
       // and the per-IP enrollment rate limit.

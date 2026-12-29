@@ -11,6 +11,12 @@ import { DeviceEvent, NetworkDevice, TelemetrySnapshot } from './telemetry.model
 /** Bounds storage per gateway: randomised MAC addresses can add devices without end. */
 export const MAX_DEVICES_PER_GATEWAY = 2000;
 
+/** Agents report every minute. A burst beyond this many in the surrounding two minutes adds nothing to history. */
+export const MAX_SNAPSHOTS_PER_WINDOW = 10;
+const SNAPSHOT_WINDOW_MS = 60_000;
+/** Bounds the connection history one household can create in a day. */
+export const MAX_DEVICE_EVENTS_PER_DAY = 5000;
+
 let pepper = '';
 export function configureDevicePepper(value: string) {
   pepper = value;
@@ -54,7 +60,11 @@ export async function ingestTelemetry(req: Request, t: Telemetry) {
     devicesAvailable,
     devicesSource: t.devices.source,
   };
-  await TelemetrySnapshot.updateOne({ gatewayId: gateway.id, observedAt }, { $setOnInsert: snapshot }, { upsert: true });
+  const nearby = await TelemetrySnapshot.countDocuments({
+    gatewayId: gateway.id,
+    observedAt: { $gt: new Date(observedAt.getTime() - SNAPSHOT_WINDOW_MS), $lt: new Date(observedAt.getTime() + SNAPSHOT_WINDOW_MS) },
+  }).limit(MAX_SNAPSHOTS_PER_WINDOW);
+  if (nearby < MAX_SNAPSHOTS_PER_WINDOW) await TelemetrySnapshot.updateOne({ gatewayId: gateway.id, observedAt }, { $setOnInsert: snapshot }, { upsert: true });
 
   const gw = await Gateway.findById(gateway.id).select('lastTelemetryAt').lean();
   const last = gw?.lastTelemetryAt;
@@ -142,7 +152,7 @@ async function applyInventory(
   await NetworkDevice.updateMany({ gatewayId: gateway.id, macKey: { $nin: reportedKeys }, online: true }, { online: false });
 
   // Transitions → device events and notifications.
-  const after = await NetworkDevice.find({ gatewayId: gateway.id }).select('_id macKey online label hostname').lean();
+  const after = await NetworkDevice.find({ gatewayId: gateway.id }).select('_id macKey online label hostname restricted').lean();
   const events: Array<{ householdId: Types.ObjectId; gatewayId: Types.ObjectId; deviceId: Types.ObjectId; type: string; at: Date }> = [];
   const newDevices: typeof after = [];
   const wentOfflineLabelled: typeof after = [];
@@ -159,7 +169,11 @@ async function applyInventory(
       if (d.label) wentOfflineLabelled.push(d);
     }
   }
-  if (events.length) await DeviceEvent.insertMany(events, { ordered: false });
+  if (events.length) {
+    const today = await DeviceEvent.countDocuments({ householdId: gateway.householdId, at: { $gte: new Date(Date.now() - 86400_000) } }).limit(MAX_DEVICE_EVENTS_PER_DAY);
+    const kept = events.slice(0, Math.max(0, MAX_DEVICE_EVENTS_PER_DAY - today));
+    if (kept.length) await DeviceEvent.insertMany(kept, { ordered: false });
+  }
 
   if (discovered > 0) {
     await audit(null, {
@@ -201,6 +215,8 @@ async function applyInventory(
     await notify({
       householdId: gateway.householdId,
       type: 'device.offline',
+      // The title names the device, so a private one is announced only to roles that can see it.
+      permission: d.restricted ? 'devices.read_identifiers' : undefined,
       title: `${d.label} went offline`,
       body: `${d.label} stopped appearing on ${gateway.name}.`,
       link: `/h/${gateway.householdId}/devices/${d._id}`,

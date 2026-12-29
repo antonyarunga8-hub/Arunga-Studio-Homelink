@@ -75,3 +75,12 @@ describe('gateway protocol', () => {
     expect(r.success).toBe(false);
   });
 });
+
+describe('agreement with alerts', () => {
+  it('is not "healthy" while the reading raises a slow-connection alert', () => {
+    const now = new Date('2026-01-01T00:00:00Z');
+    const at = (medianLatencyMs: number) => computeHealth({ observedAt: now, now, internetReachable: true, packetLossPct: 0, medianLatencyMs, dnsOk: true }).status;
+    expect(at(250)).toBe('healthy');
+    expect(at(251)).toBe('degraded');
+  });
+});

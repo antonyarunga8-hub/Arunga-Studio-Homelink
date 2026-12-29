@@ -33,7 +33,7 @@ import { objectId, parse } from '../../middleware/validate';
 import { audit, AuditEvent } from '../audit/audit';
 import { cancelOpenCommands, GatewayCommand } from '../commands/commands';
 import { deviceDto, gatewayDto, hasFreshInventory, gatewayStatus, householdDto, telemetryPointDto } from '../dto';
-import { Gateway, GatewayEnrollment } from '../gateways/gateway.models';
+import { assertRoomForGateway, Gateway, GatewayEnrollment } from '../gateways/gateway.models';
 import { Incident } from '../monitoring/incidents';
 import { notify } from '../notifications/notifications';
 import { DeviceEvent, NetworkDevice, TelemetrySnapshot } from '../telemetry/telemetry.models';
@@ -43,6 +43,8 @@ import { withdrawDelegatedAccess } from './member-access';
 import { User } from '../auth/auth.models';
 
 const ENROLLMENT_TTL_MS = 15 * 60 * 1000;
+/** An on-demand test describes the network then, not now; older ones stay in the command history only. */
+const DIAGNOSTICS_CURRENT_MS = 24 * 3600 * 1000;
 
 export const auditQuerySchema = z
   .object({
@@ -329,7 +331,7 @@ export function householdRoutes(env: Env): Router {
         ])
       : [];
     const lastDiag = gateway
-      ? await GatewayCommand.findOne({ gatewayId: gateway._id, type: 'diagnostics.run', status: { $in: ['succeeded', 'failed'] } })
+      ? await GatewayCommand.findOne({ gatewayId: gateway._id, type: 'diagnostics.run', status: { $in: ['succeeded', 'failed'] }, completedAt: { $gte: new Date(now.getTime() - DIAGNOSTICS_CURRENT_MS) } })
           .sort({ completedAt: -1 })
           .lean()
       : null;
@@ -392,6 +394,7 @@ export function householdRoutes(env: Env): Router {
 
   r.post('/households/:householdId/gateways/enrollments', requireHousehold('gateways.enroll'), async (req, res) => {
     const input = parse(createEnrollmentSchema, req.body);
+    await assertRoomForGateway(req.household!.id);
     const pending = await GatewayEnrollment.countDocuments({ householdId: req.household!.id, usedAt: null, expiresAt: { $gt: new Date() } });
     if (pending >= 5) throw new HttpError(429, 'too_many_codes', 'Several pairing codes are still active. Use one or wait for them to expire.');
     const code = generateEnrollmentCode();
@@ -550,6 +553,8 @@ export function householdRoutes(env: Env): Router {
     const since = new Date(Date.now() - q.hours * 3600_000);
     const filter: Record<string, unknown> = { householdId: req.household!.id, observedAt: { $gte: since } };
     if (q.gatewayId) filter.gatewayId = objectId(q.gatewayId);
+    // Like the summary, leave out gateways that were removed.
+    else filter.gatewayId = { $in: (await Gateway.find({ householdId: req.household!.id, revokedAt: null }).select('_id').lean()).map((g) => g._id) };
     // Cover the WHOLE window: when there are more reports than `limit`, split
     // the window into `limit` time buckets and keep one representative per
     // bucket (an unreachable report if the bucket has one, so outages are never

@@ -7,6 +7,7 @@ import { pinoHttp } from 'pino-http';
 import mongoose from 'mongoose';
 import { rateLimit } from 'express-rate-limit';
 import type { Env } from './config/env';
+import { clientKey } from './infrastructure/client-key';
 import { logger } from './infrastructure/logger';
 import { configureMailer } from './infrastructure/mailer';
 import { inc } from './infrastructure/metrics';
@@ -64,6 +65,7 @@ export function createApp(env: Env) {
       standardHeaders: 'draft-7',
       legacyHeaders: false,
       skip: () => env.RATE_LIMIT_DISABLED,
+      keyGenerator: (req) => clientKey(req.ip),
       handler: (req, res) => {
         inc('rateLimited');
         res.status(429).json({ error: { code: 'rate_limited', message: 'Too many requests, try again later', requestId: String(req.id) } });

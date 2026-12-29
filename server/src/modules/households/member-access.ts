@@ -1,15 +1,17 @@
 import type { Types } from 'mongoose';
 import { canGrantRole, COMMAND_DEFINITIONS, HOUSEHOLD_ROLES, roleHas, type CommandType, type HouseholdRole } from '@homelink/contracts';
+import { User } from '../auth/auth.models';
 import { GatewayCommand } from '../commands/commands';
 import { GatewayEnrollment } from '../gateways/gateway.models';
 import { Household, Invitation, Membership } from './household.models';
 
 export const MAX_MEMBERS = 50;
 
-/** The user's current role in an active household, or null. */
+/** The user's current role in an active household, or null. A disabled account has none. */
 export async function activeRole(householdId: Types.ObjectId, userId: Types.ObjectId): Promise<HouseholdRole | null> {
   const m = await Membership.findOne({ householdId, userId, status: 'active' }).select('role').lean();
   if (!m || !(await Household.exists({ _id: householdId, status: 'active' }))) return null;
+  if (!(await User.exists({ _id: userId, status: 'active' }))) return null;
   return m.role as HouseholdRole;
 }
 

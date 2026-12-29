@@ -53,6 +53,9 @@ const commandSchema = new Schema(
 );
 commandSchema.index({ gatewayId: 1, status: 1, createdAt: 1 });
 commandSchema.index({ householdId: 1, createdAt: -1 });
+// For the job that expires and times out commands every minute.
+commandSchema.index({ status: 1, expiresAt: 1 });
+commandSchema.index({ status: 1, deadlineAt: 1 });
 commandSchema.index(
   { householdId: 1, requestedBy: 1, idempotencyKey: 1 },
   { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },

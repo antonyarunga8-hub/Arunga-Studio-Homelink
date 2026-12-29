@@ -29,8 +29,8 @@ const incidentSchema = new Schema({
 incidentSchema.index({ gatewayId: 1, kind: 1 }, { unique: true, partialFilterExpression: { open: true } });
 incidentSchema.index({ householdId: 1, startedAt: -1 });
 incidentSchema.index({ gatewayId: 1, kind: 1, endedAt: -1 });
-// Incident history is kept for 180 days.
-incidentSchema.index({ startedAt: 1 }, { expireAfterSeconds: 180 * 86400 });
+// Incident history is kept for 180 days after it ends. An open incident has no end and never expires.
+incidentSchema.index({ endedAt: 1 }, { expireAfterSeconds: 180 * 86400 });
 
 export const Incident = model('Incident', incidentSchema, 'incidents');
 
@@ -226,14 +226,15 @@ export async function markGatewaySeen(g: GatewayRef, at = new Date()) {
 /** Background job: opens offline incidents for gateways that stopped reporting. */
 export async function sweepOfflineGateways(now = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - ALERT_THRESHOLDS.gatewayOfflineAfterSec * 1000);
-  const gateways = await Gateway.find({ revokedAt: null, lastSeenAt: { $lt: cutoff } })
+  // Known-offline gateways are left out here, or a crowd of them would fill the batch.
+  const known = await Incident.distinct('gatewayId', { kind: 'gateway_offline', open: true });
+  const gateways = await Gateway.find({ _id: { $nin: known }, revokedAt: null, lastSeenAt: { $lt: cutoff } })
     .select('_id householdId name lastSeenAt')
     .limit(1000)
     .lean();
   let opened = 0;
   for (const g of gateways) {
     const ref = { id: g._id, householdId: g.householdId, name: g.name };
-    if (await Incident.exists({ gatewayId: g._id, kind: 'gateway_offline', open: true })) continue;
     await openIncident(ref, 'gateway_offline', g.lastSeenAt!, undefined, 'no contact for over 5 minutes. It may be powered off or disconnected.');
     await audit(null, {
       householdId: g.householdId,

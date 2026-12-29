@@ -258,7 +258,7 @@ describe('role-based device access', () => {
 });
 
 describe('configuration guards', () => {
-  const base = { MONGODB_URI: 'mongodb://x', JWT_ACCESS_SECRET: 'a'.repeat(40), DEVICE_ID_PEPPER: 'b'.repeat(20) };
+  const base = { NODE_ENV: 'test', MONGODB_URI: 'mongodb://x', JWT_ACCESS_SECRET: 'a'.repeat(40), DEVICE_ID_PEPPER: 'b'.repeat(20) };
   it('refuses development gateways in production', () => {
     expect(() => loadEnv({ ...base, NODE_ENV: 'production', ALLOW_DEV_GATEWAYS: 'true' })).toThrow(/ALLOW_DEV_GATEWAYS/);
   });

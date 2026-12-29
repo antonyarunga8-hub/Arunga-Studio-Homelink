@@ -65,6 +65,8 @@ export interface NotifyInput {
   /** Stable id for this event; repeated calls with the same key are ignored. */
   dedupeKey: string;
   severity?: NotificationSeverity;
+  /** A stricter permission than the type normally needs, for content fewer roles may see. */
+  permission?: Permission;
   /** Restrict to these users (still subject to membership and permission). */
   recipients?: Types.ObjectId[];
 }
@@ -77,7 +79,9 @@ export async function notify(input: NotifyInput): Promise<number> {
     const filter: Record<string, unknown> = { householdId: input.householdId, status: 'active' };
     if (input.recipients) filter.userId = { $in: input.recipients };
     const members = await Membership.find(filter).select('userId role').lean();
-    const eligible = members.filter((m) => roleHas(m.role as HouseholdRole, def.permission as Permission));
+    const eligible = members.filter(
+      (m) => roleHas(m.role as HouseholdRole, def.permission as Permission) && (!input.permission || roleHas(m.role as HouseholdRole, input.permission)),
+    );
     if (!eligible.length) return 0;
 
     const prefs = await NotificationPreference.find({

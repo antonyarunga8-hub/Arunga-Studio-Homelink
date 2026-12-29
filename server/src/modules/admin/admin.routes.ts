@@ -20,6 +20,7 @@ import { GatewayCommand } from '../commands/commands';
 import { gatewayStatus } from '../dto';
 import { Gateway } from '../gateways/gateway.models';
 import { isOlderVersion } from '../gateways/versions';
+import { withdrawDelegatedAccess } from '../households/member-access';
 import { Household, Membership } from '../households/household.models';
 import { Incident } from '../monitoring/incidents';
 
@@ -140,7 +141,12 @@ export function adminRoutes(env: Env): Router {
       { returnDocument: 'after' },
     ).lean();
     if (!user) throw notFound('User not found');
-    if (input.status === 'disabled') await RefreshToken.updateMany({ userId, revokedAt: null }, { revokedAt: new Date() });
+    if (input.status === 'disabled') {
+      await RefreshToken.updateMany({ userId, revokedAt: null }, { revokedAt: new Date() });
+      // Whoever took over the account may have left invitations, pairing codes or commands behind.
+      const memberships = await Membership.find({ userId, status: 'active' }).select('householdId').lean();
+      for (const m of memberships) await withdrawDelegatedAccess(m.householdId, userId, null);
+    }
     await adminAudit(req, `admin.user.${input.status === 'disabled' ? 'disable' : 'enable'}`, { reason: input.reason }, String(userId));
     res.json({ id: String(user._id), status: user.status });
   });

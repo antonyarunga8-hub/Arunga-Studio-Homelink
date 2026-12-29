@@ -74,14 +74,16 @@ export async function issueRefreshToken(env: Env, userId: Types.ObjectId, userAg
 export async function rotateRefreshToken(env: Env, presented: string, userAgent?: string, req: Request | null = null) {
   const record = await RefreshToken.findOne({ tokenHash: sha256Hex(presented) });
   if (!record || record.revokedAt || record.expiresAt < new Date()) throw unauthorized('Session expired');
-  if (record.rotatedAt) {
+  const reused = async () => {
     await revokeFamily(record.family);
     await audit(req, { actorType: 'user', actorId: record.userId, actorLabel: String(record.userId), action: 'auth.refresh_reuse', outcome: 'denied' });
-    throw unauthorized('Session expired');
-  }
+    return unauthorized('Session expired');
+  };
+  if (record.rotatedAt) throw await reused();
   // Atomic claim prevents two concurrent refreshes both succeeding.
   const claimed = await RefreshToken.findOneAndUpdate({ _id: record._id, rotatedAt: null, revokedAt: null }, { rotatedAt: new Date() });
-  if (!claimed) throw unauthorized('Session expired');
+  // Losing the claim to another use of the same token is reuse too, just closer together.
+  if (!claimed) throw await reused();
 
   const user = await User.findById(record.userId);
   if (!user || user.status !== 'active') throw unauthorized('Session expired');
