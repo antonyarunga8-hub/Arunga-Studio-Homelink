@@ -21,6 +21,7 @@ import { audit } from '../audit/audit';
 import { User } from '../auth/auth.models';
 import { notify } from '../notifications/notifications';
 import { Household, Invitation, Membership, type InvitationDoc } from './household.models';
+import { activeRole, MAX_MEMBERS, mayInviteAs, withdrawDelegatedAccess } from './member-access';
 
 function invitationStatus(i: Pick<InvitationDoc, 'acceptedAt' | 'revokedAt' | 'expiresAt'>, now = new Date()): InvitationDto['status'] {
   if (i.acceptedAt) return 'accepted';
@@ -88,8 +89,10 @@ export function memberRoutes(): Router {
       throw forbidden('You can only manage members with a lower role than yours');
     }
     const from = target.role;
-    target.role = input.role;
-    await target.save();
+    // Conditional on the role that was checked, so a concurrent transfer or removal wins.
+    const changed = await Membership.updateOne({ _id: target._id, status: 'active', role: from }, { role: input.role });
+    if (changed.matchedCount === 0) throw conflict('This member changed at the same time. Reload and try again');
+    await withdrawDelegatedAccess(req.household!.id, userId, input.role);
     await audit(req, {
       householdId: req.household!.id,
       actorType: 'user',
@@ -124,9 +127,12 @@ export function memberRoutes(): Router {
     if (!self && !canManageMember(req.household!.role, target.role as HouseholdRole)) {
       throw forbidden('You can only remove members with a lower role than yours');
     }
-    target.status = 'removed';
-    target.removedAt = new Date();
-    await target.save();
+    const removed = await Membership.updateOne(
+      { _id: target._id, status: 'active', role: target.role },
+      { status: 'removed', removedAt: new Date() },
+    );
+    if (removed.matchedCount === 0) throw conflict('This member changed at the same time. Reload and try again');
+    await withdrawDelegatedAccess(req.household!.id, userId, null);
     await audit(req, {
       householdId: req.household!.id,
       actorType: 'user',
@@ -161,7 +167,7 @@ export function memberRoutes(): Router {
     const pending = await Invitation.countDocuments({ householdId: req.household!.id, acceptedAt: null, revokedAt: null, expiresAt: { $gt: new Date() } });
     if (pending >= 20) throw new HttpError(429, 'too_many_invitations', 'Revoke unused invitations before creating more');
     const members = await Membership.countDocuments({ householdId: req.household!.id, status: 'active' });
-    if (members >= 50) throw new HttpError(409, 'limit_reached', 'A household can have up to 50 members');
+    if (members >= MAX_MEMBERS) throw new HttpError(409, 'limit_reached', `A household can have up to ${MAX_MEMBERS} members`);
 
     const token = randomToken(32);
     const inv = await Invitation.create({
@@ -217,7 +223,9 @@ export function memberRoutes(): Router {
     const inv = await Invitation.findOne({ tokenHash: sha256Hex(token) }).lean();
     if (!inv || invitationStatus(inv as InvitationDoc) !== 'pending') throw notFound('This invitation is invalid, used or expired');
     const household = await Household.findOne({ _id: inv.householdId, status: 'active' }).lean();
-    if (!household) throw notFound('This invitation is invalid, used or expired');
+    if (!household || !mayInviteAs(await activeRole(inv.householdId, inv.createdBy), inv.role as HouseholdRole)) {
+      throw notFound('This invitation is invalid, used or expired');
+    }
     const body: InvitationPreviewDto = {
       householdName: household.name,
       role: inv.role as HouseholdRole,
@@ -239,9 +247,15 @@ export function memberRoutes(): Router {
       if (mailer().deliveryAvailable && !user.emailVerifiedAt) throw forbidden('Verify your email address before accepting this invitation');
     }
     const household = await Household.findOne({ _id: inv.householdId, status: 'active' }).lean();
-    if (!household) throw notFound('This invitation is invalid, used or expired');
+    // An invitation is only as good as its creator's current authority.
+    if (!household || !mayInviteAs(await activeRole(inv.householdId, inv.createdBy), inv.role as HouseholdRole)) {
+      throw notFound('This invitation is invalid, used or expired');
+    }
     const existing = await Membership.findOne({ householdId: inv.householdId, userId: req.auth!.userId });
     if (existing?.status === 'active') throw conflict('You are already a member of this household');
+    if ((await Membership.countDocuments({ householdId: inv.householdId, status: 'active' })) >= MAX_MEMBERS) {
+      throw new HttpError(409, 'limit_reached', `This household already has ${MAX_MEMBERS} members`);
+    }
 
     // Claim atomically so one invitation admits exactly one person.
     const claimed = await Invitation.findOneAndUpdate(

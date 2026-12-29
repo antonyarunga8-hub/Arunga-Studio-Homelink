@@ -15,6 +15,8 @@ const gatewaySchema = new Schema(
     enrolledBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     lastSeenAt: { type: Date },
     lastTelemetryAt: { type: Date },
+    /** When the device list was last read successfully (unset on older records). */
+    lastInventoryAt: { type: Date },
     lastUptimeSec: { type: Number },
     revokedAt: { type: Date },
     revokedBy: { type: Schema.Types.ObjectId, ref: 'User' },

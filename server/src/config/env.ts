@@ -60,6 +60,13 @@ const envSchema = z
       if (env.MAIL_PROVIDER === 'dev-outbox') {
         ctx.addIssue({ code: 'custom', path: ['MAIL_PROVIDER'], message: 'The development outbox cannot be used in production' });
       }
+      // Browsers would refuse the Secure session cookie, and http links or origins expose tokens.
+      if (env.CORS_ORIGINS.length === 0 || env.CORS_ORIGINS.some((o) => !o.startsWith('https://'))) {
+        ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: 'List the https:// origin(s) of the web app in production' });
+      }
+      if (!env.APP_BASE_URL.startsWith('https://')) {
+        ctx.addIssue({ code: 'custom', path: ['APP_BASE_URL'], message: 'Must be the https:// address of the web app in production' });
+      }
       if (env.DEVICE_ID_PEPPER.startsWith('replace-with')) {
         ctx.addIssue({ code: 'custom', path: ['DEVICE_ID_PEPPER'], message: 'Placeholder pepper used in production' });
       }

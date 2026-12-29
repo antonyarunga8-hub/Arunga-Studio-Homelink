@@ -4,6 +4,7 @@ import { logger } from '../../infrastructure/logger';
 import { audit } from '../audit/audit';
 import { Gateway } from '../gateways/gateway.models';
 import { notify } from '../notifications/notifications';
+import { TelemetrySnapshot } from '../telemetry/telemetry.models';
 
 export const INCIDENT_KINDS = ['gateway_offline', 'internet_outage', 'dns_failure', 'latency_degraded', 'packet_loss'] as const;
 export type IncidentKind = (typeof INCIDENT_KINDS)[number];
@@ -141,6 +142,76 @@ export async function evaluateTelemetry(
   } catch (err) {
     logger.error({ err, gatewayId: String(g.id) }, 'incident evaluation failed');
   }
+}
+
+/**
+ * Rebuilds internet outages from reports a gateway saved while it could not
+ * reach Home Link. During an outage nothing arrives, and the first live report
+ * afterwards says "reachable", so without this step the outage would exist only
+ * in the telemetry history.
+ *
+ * An outage is a run of unreachable reports, ended by the next reachable one.
+ * Each older report re-derives the run around it from the stored snapshots, so
+ * the result does not depend on arrival order or on repeated delivery. Other
+ * conditions (DNS, latency, loss) do not stop reporting and need no rebuild.
+ */
+export async function backfillOutage(g: GatewayRef, at: Date, reachable: boolean) {
+  try {
+    if (!reachable) return await rebuildOutageAround(g, at);
+    // A reachable report inside a known outage splits it: it ended here, and may have resumed later.
+    const split = await Incident.findOne({ gatewayId: g.id, kind: 'internet_outage', startedAt: { $lt: at }, endedAt: { $gt: at } }).lean();
+    if (!split) return;
+    await Incident.updateOne({ _id: split._id }, { endedAt: at });
+    const resumed = await TelemetrySnapshot.findOne({ gatewayId: g.id, observedAt: { $gt: at, $lt: split.endedAt! }, 'internet.reachable': false })
+      .sort({ observedAt: 1 })
+      .select('observedAt')
+      .lean();
+    if (resumed) await rebuildOutageAround(g, resumed.observedAt);
+  } catch (err) {
+    logger.error({ err, gatewayId: String(g.id) }, 'outage backfill failed');
+  }
+}
+
+async function rebuildOutageAround(g: GatewayRef, at: Date) {
+  const near = (observedAt: Record<string, Date>, reachable: boolean, dir: 1 | -1) =>
+    TelemetrySnapshot.findOne({ gatewayId: g.id, observedAt, 'internet.reachable': reachable }).sort({ observedAt: dir }).select('observedAt').lean();
+  const before = await near({ $lt: at }, true, -1);
+  const after = await near({ $gt: at }, true, 1);
+  if (!after) return; // still unreachable at the newest report; live evaluation owns it
+  const first = await near({ $gt: before?.observedAt ?? new Date(0), $lte: at }, false, 1);
+  const startedAt = first?.observedAt ?? at;
+  const endedAt = after.observedAt;
+
+  const known = await Incident.findOne({
+    gatewayId: g.id,
+    kind: 'internet_outage',
+    startedAt: { $lt: endedAt },
+    $or: [{ open: true }, { endedAt: { $gt: startedAt } }],
+  }).lean();
+  if (known) {
+    await Incident.updateOne({ _id: known._id }, { startedAt: startedAt < known.startedAt ? startedAt : known.startedAt, endedAt, $unset: { open: '' } });
+    return;
+  }
+  const incident = await Incident.create({ householdId: g.householdId, gatewayId: g.id, kind: 'internet_outage', startedAt, endedAt });
+  const cooldown = ALERT_THRESHOLDS.cooldownSec * 1000;
+  const recent = await Incident.exists({
+    gatewayId: g.id,
+    kind: 'internet_outage',
+    notified: true,
+    endedAt: { $gte: new Date(startedAt.getTime() - cooldown) },
+    startedAt: { $lte: new Date(endedAt.getTime() + cooldown) },
+  });
+  if (recent) return;
+  await Incident.updateOne({ _id: incident._id }, { notified: true });
+  await notify({
+    householdId: g.householdId,
+    type: 'internet.recovered',
+    title: 'Internet was down earlier',
+    // No duration: later saved reports may still correct it. The Network page shows the final times.
+    body: `${g.name} could not reach the internet for a while and has now sent its saved measurements.`,
+    link: `/h/${g.householdId}/network`,
+    dedupeKey: `incident:${incident._id}:backfill`,
+  });
 }
 
 /** Called whenever a gateway contacts the server. Closes an open offline incident. */

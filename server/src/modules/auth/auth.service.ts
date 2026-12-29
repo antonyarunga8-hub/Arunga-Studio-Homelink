@@ -1,9 +1,11 @@
+import type { Request } from 'express';
 import jwt from 'jsonwebtoken';
 import type { Types } from 'mongoose';
 import type { UserDto } from '@homelink/contracts';
 import type { Env } from '../../config/env';
 import { randomToken, sha256Hex } from '../../lib/crypto';
 import { unauthorized } from '../../lib/errors';
+import { audit } from '../audit/audit';
 import { AuthToken, RefreshToken, User, type UserDoc } from './auth.models';
 
 const ISSUER = 'arungastudio-home-link';
@@ -65,27 +67,41 @@ export async function issueRefreshToken(env: Env, userId: Types.ObjectId, userAg
 /**
  * Rotates a refresh token. Reuse of an already-rotated token is treated as
  * theft: the entire token family is revoked and the caller must sign in again.
+ *
+ * There is deliberately no grace period: a client that loses the response to a
+ * refresh must sign in again (docs/SECURITY_THREAT_MODEL.md).
  */
-export async function rotateRefreshToken(env: Env, presented: string, userAgent?: string) {
+export async function rotateRefreshToken(env: Env, presented: string, userAgent?: string, req: Request | null = null) {
   const record = await RefreshToken.findOne({ tokenHash: sha256Hex(presented) });
   if (!record || record.revokedAt || record.expiresAt < new Date()) throw unauthorized('Session expired');
   if (record.rotatedAt) {
-    await RefreshToken.updateMany({ family: record.family, revokedAt: null }, { revokedAt: new Date() });
+    await revokeFamily(record.family);
+    await audit(req, { actorType: 'user', actorId: record.userId, actorLabel: String(record.userId), action: 'auth.refresh_reuse', outcome: 'denied' });
     throw unauthorized('Session expired');
   }
   // Atomic claim prevents two concurrent refreshes both succeeding.
-  const claimed = await RefreshToken.findOneAndUpdate({ _id: record._id, rotatedAt: null }, { rotatedAt: new Date() });
+  const claimed = await RefreshToken.findOneAndUpdate({ _id: record._id, rotatedAt: null, revokedAt: null }, { rotatedAt: new Date() });
   if (!claimed) throw unauthorized('Session expired');
 
   const user = await User.findById(record.userId);
   if (!user || user.status !== 'active') throw unauthorized('Session expired');
   const refresh = await issueRefreshToken(env, user._id, userAgent, record.family);
+  // The session may have been revoked between the claim and storing the new
+  // token. Revocation marks every token of the family, so the parent tells us.
+  if (await RefreshToken.exists({ _id: record._id, revokedAt: { $ne: null } })) {
+    await revokeFamily(record.family);
+    throw unauthorized('Session expired');
+  }
   return { user, refreshToken: refresh.token, family: refresh.family };
+}
+
+export async function revokeFamily(family: string) {
+  await RefreshToken.updateMany({ family, revokedAt: null }, { revokedAt: new Date() });
 }
 
 export async function revokeRefreshFamily(presented: string) {
   const record = await RefreshToken.findOne({ tokenHash: sha256Hex(presented) });
-  if (record) await RefreshToken.updateMany({ family: record.family, revokedAt: null }, { revokedAt: new Date() });
+  if (record) await revokeFamily(record.family);
   return record?.userId ?? null;
 }
 

@@ -1,5 +1,6 @@
 import {
   ROLE_PERMISSIONS,
+  TELEMETRY_STALE_AFTER_MS,
   type DeviceDto,
   type GatewayCapability,
   type GatewayDto,
@@ -76,7 +77,14 @@ export function maskMac(mac: string): string {
   return `${parts.slice(0, 3).join(':')}:••:••:${parts[5] ?? '••'}`;
 }
 
-export function deviceDto(d: NetworkDeviceDoc, canSeeIdentifiers: boolean): DeviceDto {
+/** Whether this gateway's device list is recent enough to say who is online now. */
+export function hasFreshInventory(g: Pick<GatewayDoc, 'revokedAt' | 'lastInventoryAt' | 'lastTelemetryAt'>, now = new Date()): boolean {
+  const at = g.lastInventoryAt ?? g.lastTelemetryAt;
+  return !g.revokedAt && !!at && now.getTime() - at.getTime() <= TELEMETRY_STALE_AFTER_MS;
+}
+
+/** @param fresh result of `hasFreshInventory` for the device's gateway. */
+export function deviceDto(d: NetworkDeviceDoc, canSeeIdentifiers: boolean, fresh: boolean): DeviceDto {
   const mac = canSeeIdentifiers ? d.mac : maskMac(d.mac);
   return {
     id: String(d._id),
@@ -90,7 +98,8 @@ export function deviceDto(d: NetworkDeviceDoc, canSeeIdentifiers: boolean): Devi
     connection: d.connection as DeviceDto['connection'],
     band: d.band ?? null,
     signalDbm: d.signalDbm ?? null,
-    online: !!d.online,
+    online: fresh && !!d.online,
+    presence: !fresh ? 'unknown' : d.online ? 'online' : 'offline',
     category: d.category as DeviceDto['category'],
     categorySource: d.categorySource as DeviceDto['categorySource'],
     source: d.source as DeviceDto['source'],
@@ -116,6 +125,7 @@ export function telemetryPointDto(t: TelemetrySnapshotDoc): TelemetryPointDto {
     dnsLatencyMs: t.internet?.dns?.latencyMs ?? null,
     deviceCount: t.deviceCount ?? 0,
     onlineDeviceCount: t.onlineDeviceCount ?? 0,
+    devicesAvailable: t.devicesAvailable !== false,
     devicesSource: (t.devicesSource ?? 'measured') as TelemetryPointDto['devicesSource'],
   };
 }

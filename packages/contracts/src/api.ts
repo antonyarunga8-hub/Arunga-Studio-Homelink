@@ -163,7 +163,10 @@ export interface DeviceDto {
   connection: 'wifi' | 'ethernet' | 'unknown';
   band: string | null;
   signalDbm: number | null;
+  /** True only while `presence` is 'online'. */
   online: boolean;
+  /** `unknown` when the gateway has not sent a device list recently. */
+  presence: 'online' | 'offline' | 'unknown';
   category: DeviceCategory;
   categorySource: 'user' | 'unclassified';
   source: DataSource;
@@ -221,6 +224,8 @@ export interface TelemetryPointDto {
   dnsLatencyMs: number | null;
   deviceCount: number;
   onlineDeviceCount: number;
+  /** False when the gateway could not read its device list; the counts are then meaningless. */
+  devicesAvailable: boolean;
   devicesSource: DataSource;
 }
 
@@ -229,7 +234,8 @@ export interface OverviewDto {
   generatedAt: string;
   gateways: GatewayDto[];
   latest: (TelemetryPointDto & { gatewayUptimeSec: number | null; isStale: boolean }) | null;
-  devices: { total: number; online: number; source: DataSource | null };
+  /** `unknown`: devices whose gateway has not sent a device list recently. */
+  devices: { total: number; online: number; unknown: number; source: DataSource | null };
   health: {
     score: number | null;
     status: 'healthy' | 'degraded' | 'down' | 'unknown';

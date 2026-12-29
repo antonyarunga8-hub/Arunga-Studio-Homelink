@@ -27,6 +27,8 @@ const telemetrySnapshotSchema = new Schema({
   },
   deviceCount: Number,
   onlineDeviceCount: Number,
+  /** False when the gateway could not read its device list for this report. */
+  devicesAvailable: Boolean,
   devicesSource: { type: String, enum: DATA_SOURCES },
 });
 telemetrySnapshotSchema.index({ householdId: 1, observedAt: -1 });

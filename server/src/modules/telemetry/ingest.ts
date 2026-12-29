@@ -4,9 +4,12 @@ import type { Telemetry } from '@homelink/contracts';
 import { hmacHex } from '../../lib/crypto';
 import { audit } from '../audit/audit';
 import { Gateway } from '../gateways/gateway.models';
-import { evaluateTelemetry, markGatewaySeen } from '../monitoring/incidents';
+import { backfillOutage, evaluateTelemetry, markGatewaySeen } from '../monitoring/incidents';
 import { notify } from '../notifications/notifications';
 import { DeviceEvent, NetworkDevice, TelemetrySnapshot } from './telemetry.models';
+
+/** Bounds storage per gateway: randomised MAC addresses can add devices without end. */
+export const MAX_DEVICES_PER_GATEWAY = 2000;
 
 let pepper = '';
 export function configureDevicePepper(value: string) {
@@ -25,18 +28,19 @@ export function deviceMacKey(mac: string) {
  *  4. Updates gateway last-seen, evaluates incidents and sends notifications.
  *
  * Buffered reports (replayed after an outage) are stored with their original
- * `observedAt`, but only the newest report changes live device state.
+ * `observedAt`. Only the newest report changes live device state; older ones
+ * rebuild the internet outages the gateway could not report at the time.
  */
 export async function ingestTelemetry(req: Request, t: Telemetry) {
   const gateway = req.gateway!;
   const observedAt = new Date(t.observedAt);
   const receivedAt = new Date();
+  const devicesAvailable = t.devices.available !== false;
   const online = t.devices.items.filter((d) => d.online).length;
 
-  await TelemetrySnapshot.create({
+  // Keyed on the measurement time: an agent that lost our answer sends the same report again.
+  const snapshot = {
     householdId: gateway.householdId,
-    gatewayId: gateway.id,
-    observedAt,
     receivedAt,
     gateway: t.gateway,
     internet: {
@@ -46,20 +50,23 @@ export async function ingestTelemetry(req: Request, t: Telemetry) {
       packetLossPct: t.internet.packetLossPct,
       medianLatencyMs: t.internet.medianLatencyMs,
     },
-    deviceCount: t.devices.items.length,
-    onlineDeviceCount: online,
+    ...(devicesAvailable ? { deviceCount: t.devices.items.length, onlineDeviceCount: online } : {}),
+    devicesAvailable,
     devicesSource: t.devices.source,
-  });
+  };
+  await TelemetrySnapshot.updateOne({ gatewayId: gateway.id, observedAt }, { $setOnInsert: snapshot }, { upsert: true });
 
   const gw = await Gateway.findById(gateway.id).select('lastTelemetryAt').lean();
-  const isNewest = !gw?.lastTelemetryAt || observedAt >= new Date(gw.lastTelemetryAt.getTime() - 1000) || isLiveReport(observedAt, receivedAt);
+  const last = gw?.lastTelemetryAt;
+  // A previous report "from the future" means the gateway's clock has since been corrected.
+  const isNewest = !last || observedAt.getTime() >= last.getTime() - 1000 || last > receivedAt;
   const ref = { id: gateway.id, householdId: gateway.householdId, name: gateway.name };
   await markGatewaySeen(ref, receivedAt);
 
   let discovered = 0;
   const byMac = new Map(t.devices.items.map((d) => [d.mac, d]));
   if (isNewest) {
-    discovered = await applyInventory(gateway, t, byMac, observedAt);
+    if (devicesAvailable) discovered = await applyInventory(gateway, t, byMac, observedAt);
     await evaluateTelemetry(ref, {
       observedAt,
       reachable: t.internet.reachable,
@@ -67,6 +74,8 @@ export async function ingestTelemetry(req: Request, t: Telemetry) {
       medianLatencyMs: t.internet.medianLatencyMs,
       packetLossPct: t.internet.packetLossPct,
     });
+  } else {
+    await backfillOutage(ref, observedAt, t.internet.reachable);
   }
 
   await Gateway.updateOne(
@@ -74,16 +83,12 @@ export async function ingestTelemetry(req: Request, t: Telemetry) {
     {
       lastSeenAt: receivedAt,
       ...(isNewest ? { lastTelemetryAt: observedAt } : {}),
+      ...(isNewest && devicesAvailable ? { lastInventoryAt: observedAt } : {}),
       ...(t.gateway.uptimeSec !== undefined && isNewest ? { lastUptimeSec: t.gateway.uptimeSec } : {}),
     },
   );
 
   return { devices: byMac.size, discovered, applied: isNewest };
-}
-
-/** A report observed within the last 2 minutes is live, even if clocks differ slightly. */
-function isLiveReport(observedAt: Date, receivedAt: Date) {
-  return receivedAt.getTime() - observedAt.getTime() < 120_000;
 }
 
 async function applyInventory(
@@ -97,6 +102,11 @@ async function applyInventory(
     .select('_id macKey online label hostname')
     .lean();
   const beforeByKey = new Map(before.map((d) => [d.macKey, d]));
+
+  let room = MAX_DEVICES_PER_GATEWAY - before.length;
+  for (const mac of [...byMac.keys()]) {
+    if (!beforeByKey.has(keyByMac.get(mac)!) && room-- <= 0) byMac.delete(mac);
+  }
 
   const ops: AnyBulkWriteOperation[] = [...byMac.values()].map((d) => {
     const set: Record<string, unknown> = {

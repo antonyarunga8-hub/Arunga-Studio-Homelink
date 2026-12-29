@@ -437,16 +437,18 @@ paths:
   "/api/v1/home-link/account/export":
     get:
       summary: "Download personal data as JSON"
-      description: "Audit: `account.export`."
+      description: "Rate limit: 10/15 min/IP. Audit: `account.export`."
       security:
         - bearer: []
       responses:
         "200":
           description: "OK"
+        "429":
+          "$ref": "#/components/responses/Error"
   "/api/v1/home-link/account/delete":
     post:
       summary: "Delete the account (password + \"DELETE\"); 409 if owning a shared household"
-      description: "Audit: `account.delete`."
+      description: "Rate limit: 10/15 min/IP. Audit: `account.delete`."
       security:
         - bearer: []
       requestBody:
@@ -472,6 +474,8 @@ paths:
         "400":
           "$ref": "#/components/responses/Error"
         "409":
+          "$ref": "#/components/responses/Error"
+        "429":
           "$ref": "#/components/responses/Error"
   "/api/v1/home-link/households":
     get:
@@ -1400,6 +1404,32 @@ paths:
           "$ref": "#/components/responses/Error"
         "404":
           "$ref": "#/components/responses/Error"
+    delete:
+      summary: "Forget a device and its history (it reappears if still connected)"
+      description: "Permission: `devices.update`. Audit: `device.remove`."
+      x-permission: "devices.update"
+      security:
+        - bearer: []
+      parameters:
+        - name: "householdId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            pattern: "^[a-f0-9]{24}$"
+        - name: "deviceId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            pattern: "^[a-f0-9]{24}$"
+      responses:
+        "204":
+          description: "No content"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
   "/api/v1/home-link/households/{householdId}/gateways/{gatewayId}/commands":
     post:
       summary: "Queue an allowlisted command; per-type permission checked; disruptive commands need confirm (428); 200 when an Idempotency-Key replays an existing command"
@@ -2011,7 +2041,7 @@ paths:
   "/gateway-api/v1/heartbeat":
     post:
       summary: "Liveness, version, capabilities"
-      description: "Rate limit: 120/min/IP."
+      description: "Rate limit: 120/min/gateway."
       security:
         - gatewaySignature: []
       requestBody:
@@ -2067,7 +2097,7 @@ paths:
   "/gateway-api/v1/telemetry":
     post:
       summary: "Probe results, gateway stats, device inventory"
-      description: "Rate limit: 120/min/IP."
+      description: "Rate limit: 120/min/gateway."
       security:
         - gatewaySignature: []
       requestBody:
@@ -2217,6 +2247,8 @@ paths:
                         - "measured"
                         - "reported_by_router"
                         - "simulated"
+                    available:
+                      type: "boolean"
                   required:
                     - "items"
                     - "source"
@@ -2241,7 +2273,7 @@ paths:
   "/gateway-api/v1/commands/poll":
     post:
       summary: "Fetch queued commands (marks them delivered)"
-      description: "Rate limit: 120/min/IP. Audit: `command.delivered`."
+      description: "Rate limit: 120/min/gateway. Audit: `command.delivered`."
       security:
         - gatewaySignature: []
       responses:
@@ -2256,7 +2288,7 @@ paths:
   "/gateway-api/v1/commands/{commandId}/result":
     post:
       summary: "Report a command result"
-      description: "Rate limit: 120/min/IP. Audit: `command.result`."
+      description: "Rate limit: 120/min/gateway. Audit: `command.result`."
       security:
         - gatewaySignature: []
       parameters:
@@ -2308,7 +2340,7 @@ paths:
   "/gateway-api/v1/keys/rotate":
     post:
       summary: "Replace the device key (signed with old key, proof from new key)"
-      description: "Rate limit: 120/min/IP. Audit: `gateway.key_rotated`."
+      description: "Rate limit: 120/min/gateway. Audit: `gateway.key_rotated`."
       security:
         - gatewaySignature: []
       requestBody:

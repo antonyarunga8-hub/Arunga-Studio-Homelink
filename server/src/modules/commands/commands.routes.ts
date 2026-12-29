@@ -97,7 +97,7 @@ export function commandRoutes(): Router {
     };
     const c = await GatewayCommand.findOneAndUpdate(
       filter,
-      { status: 'cancelled', completedAt: new Date(), error: `Cancelled by ${req.auth!.displayName}` },
+      { status: 'cancelled', completedAt: new Date(), error: 'Cancelled before it was sent' },
       { returnDocument: 'after' },
     ).lean();
     if (!c) throw notFound('No waiting command to cancel');

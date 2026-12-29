@@ -508,7 +508,7 @@ describe('gateway key rotation', () => {
     expect((await gw.post(app, '/gateway-api/v1/heartbeat', { agentVersion: '0.2.0' })).status).toBe(401);
     const g = await request(app).get(`${H(hid)}/gateways/${gw.gatewayId}`).set(auth(owner.token));
     expect(g.body.keyRotatedAt).not.toBeNull();
-    expect(await Notification.countDocuments({ type: 'security.gateway' })).toBe(1);
+    expect(await Notification.countDocuments({ type: 'security.gateway', title: 'Gateway key rotated' })).toBe(1);
   });
 
   it('refuses rotation without proof of the new key', async () => {

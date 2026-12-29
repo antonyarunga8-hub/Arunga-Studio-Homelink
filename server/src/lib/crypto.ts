@@ -3,7 +3,8 @@ import { promisify } from 'node:util';
 
 const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>;
 
-const SCRYPT_PARAMS = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+/** OWASP-recommended scrypt cost (N=2^15, r=8, p=3): about 32 MB and three passes. */
+const SCRYPT_PARAMS = { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const KEY_LEN = 64;
 
 /** Password hash format: scrypt$N$r$p$saltB64$hashB64 */
@@ -24,6 +25,11 @@ export async function verifyPassword(password: string, stored: string): Promise<
     maxmem: SCRYPT_PARAMS.maxmem,
   });
   return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+/** True when a stored hash uses weaker settings than new hashes do. */
+export function needsRehash(stored: string): boolean {
+  return !stored.startsWith(`scrypt$${SCRYPT_PARAMS.N}$${SCRYPT_PARAMS.r}$${SCRYPT_PARAMS.p}$`);
 }
 
 /** A precomputed hash used to keep login timing similar for unknown emails. */

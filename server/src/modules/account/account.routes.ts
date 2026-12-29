@@ -6,9 +6,11 @@ import { HttpError } from '../../lib/errors';
 import { parse } from '../../middleware/validate';
 import { audit, AuditEvent } from '../audit/audit';
 import { AuthToken, RefreshToken, User } from '../auth/auth.models';
+import { GatewayCommand } from '../commands/commands';
 import { userDto } from '../auth/auth.service';
 import { deleteHouseholdData } from '../households/household.lifecycle';
 import { Household, Invitation, Membership } from '../households/household.models';
+import { withdrawDelegatedAccess } from '../households/member-access';
 import { Notification, NotificationPreference } from '../notifications/notifications';
 
 /**
@@ -59,6 +61,7 @@ export function accountRoutes(env: Env): Router {
     if (!user) throw new HttpError(404, 'not_found', 'Account not found');
     if (user.authProvider === 'local') {
       if (!input.password || !user.passwordHash || !(await verifyPassword(input.password, user.passwordHash))) {
+        await audit(req, { actorType: 'user', actorId: userId, actorLabel: user.email, action: 'account.delete', outcome: 'failure', metadata: { reason: 'wrong_password' } });
         throw new HttpError(400, 'wrong_password', 'Password is incorrect');
       }
     }
@@ -74,8 +77,14 @@ export function accountRoutes(env: Env): Router {
       throw new HttpError(409, 'transfer_required', 'Transfer ownership of your shared households before deleting your account', { householdIds: blocking });
     }
 
+    const others = await Membership.find({ userId, status: 'active', role: { $ne: 'owner' } }).select('householdId').lean();
+    await Membership.updateMany({ userId, status: 'active', role: { $ne: 'owner' } }, { status: 'removed', removedAt: new Date() });
+    for (const m of others) await withdrawDelegatedAccess(m.householdId, userId, null);
+    // Someone may have transferred a household to this person just now.
+    if ((await Membership.countDocuments({ userId, status: 'active' })) > owned.length) {
+      throw new HttpError(409, 'transfer_required', 'You became the owner of another household. Transfer it before deleting your account');
+    }
     for (const m of owned) await deleteHouseholdData(m.householdId);
-    await Membership.updateMany({ userId, status: 'active' }, { status: 'removed', removedAt: new Date() });
     await Promise.all([
       RefreshToken.deleteMany({ userId }),
       AuthToken.deleteMany({ userId }),
@@ -84,6 +93,7 @@ export function accountRoutes(env: Env): Router {
       // Audit history is kept for security (time-limited) but no longer names the person.
       AuditEvent.updateMany({ actorId: userId }, { actorLabel: 'deleted-user', $unset: { ip: '' } }),
       Invitation.updateMany({ createdBy: userId }, { createdByLabel: 'Deleted account' }),
+      GatewayCommand.updateMany({ requestedBy: userId }, { requestedByLabel: 'Deleted account' }),
     ]);
     await User.deleteOne({ _id: userId });
     await audit(req, { actorType: 'user', actorId: userId, actorLabel: 'deleted-user', action: 'account.delete', outcome: 'success', metadata: { householdsDeleted: owned.length } });

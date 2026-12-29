@@ -99,14 +99,16 @@ export function createApp(env: Env) {
 
   /* Gateway machine API — no browser CORS; authenticated by device signatures. */
   app.use('/gateway-api/v1/enroll', limiter(15 * 60_000, 20));
-  app.use('/gateway-api/v1', limiter(60_000, 120), json, gatewayApiRoutes(env));
+  // Several gateways can share one address (carrier-grade NAT), so the address
+  // limit is generous and each authenticated gateway has its own limit.
+  app.use('/gateway-api/v1', limiter(60_000, 600), json, gatewayApiRoutes(env));
 
   /* User API */
   const corsMw = cors({
     origin: (origin, cb) => cb(null, !origin || env.CORS_ORIGINS.includes(origin)),
     credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization', 'X-HL-Client', 'X-Request-Id', 'Idempotency-Key'],
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     maxAge: 600,
   });
   app.use('/api', corsMw, json, cookieParser());
@@ -117,6 +119,8 @@ export function createApp(env: Env) {
   app.use('/api/v1/auth/password/change', limiter(15 * 60_000, 10));
   app.use('/api/v1/auth/email/verify', limiter(15 * 60_000, 10));
   app.use('/api/v1/auth', authRoutes(env));
+  // Password guesses and full exports are limited like sign-in.
+  app.use('/api/v1/home-link/account', limiter(15 * 60_000, 10));
   app.use('/api/v1/home-link/invitations', limiter(15 * 60_000, 30));
   app.use(
     '/api/v1/home-link',

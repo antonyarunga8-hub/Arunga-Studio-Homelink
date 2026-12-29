@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import mongoose, { type Types } from 'mongoose';
+import type { ClientSession, Types } from 'mongoose';
 import { z } from 'zod';
 import {
   computeHealth,
@@ -26,18 +26,21 @@ import {
 import type { Env } from '../../config/env';
 import { aiProvider } from '../ai/provider';
 import { generateEnrollmentCode, sha256Hex } from '../../lib/crypto';
-import { badRequest, HttpError, notFound } from '../../lib/errors';
+import { inTransaction } from '../../infrastructure/transaction';
+import { badRequest, conflict, HttpError, notFound } from '../../lib/errors';
 import { requireHousehold } from '../../middleware/household-access';
 import { objectId, parse } from '../../middleware/validate';
 import { audit, AuditEvent } from '../audit/audit';
 import { cancelOpenCommands, GatewayCommand } from '../commands/commands';
-import { deviceDto, gatewayDto, gatewayStatus, householdDto, telemetryPointDto } from '../dto';
+import { deviceDto, gatewayDto, hasFreshInventory, gatewayStatus, householdDto, telemetryPointDto } from '../dto';
 import { Gateway, GatewayEnrollment } from '../gateways/gateway.models';
 import { Incident } from '../monitoring/incidents';
 import { notify } from '../notifications/notifications';
 import { DeviceEvent, NetworkDevice, TelemetrySnapshot } from '../telemetry/telemetry.models';
 import { deleteHouseholdData } from './household.lifecycle';
 import { Household, Membership } from './household.models';
+import { withdrawDelegatedAccess } from './member-access';
+import { User } from '../auth/auth.models';
 
 const ENROLLMENT_TTL_MS = 15 * 60 * 1000;
 
@@ -80,6 +83,16 @@ export const incidentQuerySchema = z
     before: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
+
+async function freshGatewayIds(householdId: Types.ObjectId) {
+  const gateways = await Gateway.find({ householdId, revokedAt: null }).select('revokedAt lastInventoryAt lastTelemetryAt').lean();
+  return gateways.filter((g) => hasFreshInventory(g)).map((g) => g._id);
+}
+
+async function gatewayIsFresh(gatewayId: Types.ObjectId) {
+  const g = await Gateway.findById(gatewayId).select('revokedAt lastInventoryAt lastTelemetryAt').lean();
+  return !!g && hasFreshInventory(g);
+}
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -126,19 +139,7 @@ export function householdRoutes(env: Env): Router {
     const input = parse(createHouseholdSchema, req.body);
     const owned = await Household.countDocuments({ ownerId: req.auth!.userId, status: 'active' });
     if (owned >= 10) throw new HttpError(409, 'limit_reached', 'You can own up to 10 households');
-    const session = await mongoose.startSession();
-    let household;
-    try {
-      // Transactions need a replica set (Atlas provides one). Fall back for standalone dev servers.
-      household = await createHousehold(input, req.auth!.userId, session).catch(async (err) => {
-        if (String(err?.message).includes('Transaction numbers are only allowed')) {
-          return createHousehold(input, req.auth!.userId, null);
-        }
-        throw err;
-      });
-    } finally {
-      await session.endSession();
-    }
+    const household = await inTransaction((session) => createHousehold(input, req.auth!.userId, session));
     await audit(req, {
       ...actor(req),
       householdId: household._id,
@@ -192,13 +193,8 @@ export function householdRoutes(env: Env): Router {
     if (input.confirmName.trim() !== req.household!.name) throw badRequest('Type the household name exactly to confirm');
     const newOwnerId = objectId(input.newOwnerUserId);
     if (String(newOwnerId) === String(req.auth!.userId)) throw badRequest('You already own this household');
-    const target = await Membership.findOne({ householdId: req.household!.id, userId: newOwnerId, status: 'active' });
-    if (!target) throw notFound('That person is not a member of this household');
-
-    // Order matters: promote first, then demote, so the household never has no owner.
-    await Membership.updateOne({ _id: target._id }, { role: 'owner' });
-    await Household.updateOne({ _id: req.household!.id }, { ownerId: newOwnerId });
-    await Membership.updateOne({ householdId: req.household!.id, userId: req.auth!.userId }, { role: 'admin' });
+    await inTransaction((session) => transferOwnership(req.household!.id, req.auth!.userId, newOwnerId, session));
+    await withdrawDelegatedAccess(req.household!.id, req.auth!.userId, 'admin');
     await audit(req, {
       ...actor(req),
       householdId: req.household!.id,
@@ -224,16 +220,17 @@ export function householdRoutes(env: Env): Router {
     const now = new Date();
     const canSeeRestricted = roleHas(req.household!.role, 'devices.read_identifiers');
     const deviceFilter = { householdId, ...(canSeeRestricted ? {} : { restricted: { $ne: true } }) };
-    const [h, gateways, latest, total, online, anyDevice] = await Promise.all([
+    // Only paired gateways count: a removed gateway must not hide newer data.
+    const gateways = await Gateway.find({ householdId, revokedAt: null }).sort({ createdAt: 1 }).lean();
+    const freshIds = gateways.filter((g) => hasFreshInventory(g, now)).map((g) => g._id);
+    const [h, usableLatest, total, online, unknown, anyDevice] = await Promise.all([
       Household.findById(householdId).lean(),
-      Gateway.find({ householdId, revokedAt: null }).sort({ createdAt: 1 }).lean(),
-      TelemetrySnapshot.findOne({ householdId }).sort({ observedAt: -1 }).lean(),
+      TelemetrySnapshot.findOne({ householdId, gatewayId: { $in: gateways.map((g) => g._id) } }).sort({ observedAt: -1 }).lean(),
       NetworkDevice.countDocuments(deviceFilter),
-      NetworkDevice.countDocuments({ ...deviceFilter, online: true }),
+      NetworkDevice.countDocuments({ ...deviceFilter, online: true, gatewayId: { $in: freshIds } }),
+      NetworkDevice.countDocuments({ ...deviceFilter, gatewayId: { $nin: freshIds } }),
       NetworkDevice.findOne({ householdId }).sort({ lastSeenAt: -1 }).select('source').lean(),
     ]);
-    const activeGatewayIds = new Set(gateways.map((g) => String(g._id)));
-    const usableLatest = latest && activeGatewayIds.has(String(latest.gatewayId)) ? latest : null;
 
     const health = computeHealth(
       usableLatest
@@ -259,7 +256,7 @@ export function householdRoutes(env: Env): Router {
             isStale: now.getTime() - usableLatest.observedAt.getTime() > TELEMETRY_STALE_AFTER_MS,
           }
         : null,
-      devices: { total, online, source: (anyDevice?.source as OverviewDto['devices']['source']) ?? null },
+      devices: { total, online, unknown, source: (anyDevice?.source as OverviewDto['devices']['source']) ?? null },
       health,
       hasDevelopmentData: gateways.some((g) => g.kind === 'development'),
     };
@@ -457,7 +454,10 @@ export function householdRoutes(env: Env): Router {
     const canSeeIds = roleHas(req.household!.role, 'devices.read_identifiers');
     const filter: Record<string, unknown> = { householdId: req.household!.id };
     if (!canSeeIds) filter.restricted = { $ne: true };
-    if (q.online) filter.online = q.online === 'true';
+    const freshIds = await freshGatewayIds(req.household!.id);
+    if (q.online === 'true') Object.assign(filter, { online: true, $and: [{ gatewayId: { $in: freshIds } }] });
+    // "Not known to be online": offline, or its gateway has gone quiet.
+    if (q.online === 'false') filter.$and = [{ $or: [{ online: false }, { gatewayId: { $nin: freshIds } }] }];
     if (q.gatewayId) filter.gatewayId = objectId(q.gatewayId);
     if (q.category) filter.category = q.category;
     if (q.group) filter.group = q.group;
@@ -469,8 +469,13 @@ export function householdRoutes(env: Env): Router {
       filter.$or = or;
     }
     const devices = await NetworkDevice.find(filter).sort({ online: -1, lastSeenAt: -1 }).limit(1000).lean();
-    const groups = await NetworkDevice.distinct('group', { householdId: req.household!.id, group: { $type: 'string' } });
-    res.json({ items: devices.map((d) => deviceDto(d, canSeeIds)), groups });
+    const groups = await NetworkDevice.distinct('group', {
+      householdId: req.household!.id,
+      group: { $type: 'string' },
+      ...(canSeeIds ? {} : { restricted: { $ne: true } }),
+    });
+    const fresh = new Set(freshIds.map(String));
+    res.json({ items: devices.map((d) => deviceDto(d, canSeeIds, fresh.has(String(d.gatewayId)))), groups });
   });
 
   r.get('/households/:householdId/devices/:deviceId', requireHousehold('devices.read'), async (req, res) => {
@@ -483,7 +488,7 @@ export function householdRoutes(env: Env): Router {
     if (!d) throw notFound('Device not found');
     const events = await DeviceEvent.find({ deviceId: d._id, householdId: req.household!.id }).sort({ at: -1 }).limit(50).lean();
     res.json({
-      device: deviceDto(d, canSeeIds),
+      device: deviceDto(d, canSeeIds, await gatewayIsFresh(d.gatewayId)),
       events: events.map((e) => ({ type: e.type, at: e.at.toISOString() })),
     });
   });
@@ -516,7 +521,26 @@ export function householdRoutes(env: Env): Router {
       outcome: 'success',
       metadata: { fields: Object.keys(input) },
     });
-    res.json(deviceDto(d, roleHas(req.household!.role, 'devices.read_identifiers')));
+    res.json(deviceDto(d, roleHas(req.household!.role, 'devices.read_identifiers'), await gatewayIsFresh(d.gatewayId)));
+  });
+
+  /**
+   * Forgets a device: its name, notes and connection history. This does not
+   * block it; if it is still on the network it is discovered again.
+   */
+  r.delete('/households/:householdId/devices/:deviceId', requireHousehold('devices.update'), async (req, res) => {
+    const d = await NetworkDevice.findOneAndDelete({ _id: objectId(req.params.deviceId), householdId: req.household!.id }).lean();
+    if (!d) throw notFound('Device not found');
+    await DeviceEvent.deleteMany({ deviceId: d._id, householdId: req.household!.id });
+    await audit(req, {
+      ...actor(req),
+      householdId: req.household!.id,
+      action: 'device.remove',
+      targetType: 'device',
+      targetId: String(d._id),
+      outcome: 'success',
+    });
+    res.status(204).end();
   });
 
   /* ---------- Telemetry history ---------- */
@@ -553,11 +577,19 @@ export function householdRoutes(env: Env): Router {
       .sort({ at: -1 })
       .limit(q.limit)
       .lean();
+    // Only people who manage members see email addresses (same rule as the member list).
+    const names = roleHas(req.household!.role, 'members.manage')
+      ? null
+      : new Map(
+          (await User.find({ _id: { $in: events.filter((e) => e.actorType === 'user').map((e) => e.actorId) } }).select('displayName').lean()).map(
+            (u) => [String(u._id), u.displayName],
+          ),
+        );
     const items: AuditEventDto[] = events.map((e) => ({
       id: String(e._id),
       at: e.at.toISOString(),
       actorType: e.actorType as AuditEventDto['actorType'],
-      actorLabel: e.actorLabel,
+      actorLabel: names && e.actorType === 'user' ? (names.get(String(e.actorId)) ?? 'Former user') : e.actorLabel,
       action: e.action,
       targetType: e.targetType ?? null,
       targetId: e.targetId ?? null,
@@ -573,18 +605,27 @@ export function householdRoutes(env: Env): Router {
 
 async function createHousehold(
   input: { name: string; timezone: string },
-  ownerId: mongoose.Types.ObjectId,
-  session: mongoose.ClientSession | null,
+  ownerId: Types.ObjectId,
+  session: ClientSession | null,
 ) {
-  const run = async () => {
-    const [household] = await Household.create([{ name: input.name, timezone: input.timezone, ownerId }], { session });
-    await Membership.create([{ householdId: household!._id, userId: ownerId, role: 'owner' }], { session });
-    return household!;
-  };
-  if (!session) return (await run()).toObject();
-  let created!: Awaited<ReturnType<typeof run>>;
-  await session.withTransaction(async () => {
-    created = await run();
-  });
-  return created.toObject();
+  const [household] = await Household.create([{ name: input.name, timezone: input.timezone, ownerId }], { session: session ?? undefined });
+  await Membership.create([{ householdId: household!._id, userId: ownerId, role: 'owner' }], { session: session ?? undefined });
+  return household!.toObject();
+}
+
+/**
+ * Moves ownership atomically. `Household.ownerId` is the lock: only the request
+ * that still finds the current owner there may continue, so concurrent
+ * transfers and removals can never leave zero or two owners.
+ */
+async function transferOwnership(householdId: Types.ObjectId, from: Types.ObjectId, to: Types.ObjectId, session: ClientSession | null) {
+  const moved = await Household.updateOne({ _id: householdId, status: 'active', ownerId: from }, { ownerId: to }, { session: session ?? undefined });
+  if (moved.matchedCount === 0) throw conflict('Ownership changed at the same time. Reload and try again');
+  const promoted = await Membership.updateOne({ householdId, userId: to, status: 'active' }, { role: 'owner' }, { session: session ?? undefined });
+  if (promoted.matchedCount === 0) {
+    // The transaction rolls this back; undo it by hand on a standalone server.
+    if (!session) await Household.updateOne({ _id: householdId, ownerId: to }, { ownerId: from });
+    throw notFound('That person is not a member of this household');
+  }
+  await Membership.updateOne({ householdId, userId: from }, { role: 'admin' }, { session: session ?? undefined });
 }

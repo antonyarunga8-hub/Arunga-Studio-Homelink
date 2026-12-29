@@ -89,8 +89,8 @@ export const ROUTES: RouteDoc[] = [
   { method: 'post', path: `${AUTH}/sessions/revoke-all`, summary: 'Sign out everywhere', auth: 'bearer', status: 204, audit: 'auth.revoke_all_sessions', errors: [401] },
 
   // Account
-  { method: 'get', path: `${HL}/account/export`, summary: 'Download personal data as JSON', auth: 'bearer', audit: 'account.export' },
-  { method: 'post', path: `${HL}/account/delete`, summary: 'Delete the account (password + "DELETE"); 409 if owning a shared household', auth: 'bearer', body: deleteAccountSchema, status: 204, audit: 'account.delete', errors: [400, 409] },
+  { method: 'get', path: `${HL}/account/export`, summary: 'Download personal data as JSON', auth: 'bearer', rateLimit: '10/15 min/IP', audit: 'account.export' },
+  { method: 'post', path: `${HL}/account/delete`, summary: 'Delete the account (password + "DELETE"); 409 if owning a shared household', auth: 'bearer', body: deleteAccountSchema, status: 204, rateLimit: '10/15 min/IP', audit: 'account.delete', errors: [400, 409] },
 
   // Households
   { method: 'get', path: `${HL}/households`, summary: "Households the caller belongs to, with the caller's role", auth: 'bearer' },
@@ -128,6 +128,8 @@ export const ROUTES: RouteDoc[] = [
   { method: 'get', path: `${H}/devices/:deviceId`, summary: 'Device detail with recent events', auth: 'bearer', permission: 'devices.read', errors: [404] },
   { method: 'patch', path: `${H}/devices/:deviceId`, summary: 'Name, category, group, owner label, private flag', auth: 'bearer', permission: 'devices.update', body: updateDeviceSchema, audit: 'device.update', errors: [400, 403, 404] },
 
+  { method: 'delete', path: `${H}/devices/:deviceId`, summary: 'Forget a device and its history (it reappears if still connected)', auth: 'bearer', permission: 'devices.update', status: 204, audit: 'device.remove', errors: [403, 404] },
+
   // Commands
   { method: 'post', path: `${H}/gateways/:gatewayId/commands`, summary: 'Queue an allowlisted command; per-type permission checked; disruptive commands need confirm (428); 200 when an Idempotency-Key replays an existing command', auth: 'bearer', permission: 'gateways.read + per-command permission', body: createCommandSchema, status: 202, audit: 'command.queue', headers: [idem], errors: [400, 403, 404, 409, 428] },
   { method: 'get', path: `${H}/commands`, summary: 'Command history', auth: 'bearer', permission: 'gateways.read', query: commandListQuerySchema, errors: [404] },
@@ -153,11 +155,11 @@ export const ROUTES: RouteDoc[] = [
 
   // Gateway machine API
   { method: 'post', path: `${GW}/enroll`, summary: 'Pair with a one-time code and register the public key', auth: 'none', body: enrollRequestSchema, status: 201, rateLimit: '20/15 min/IP', audit: 'gateway.enroll', errors: [400, 403, 409] },
-  { method: 'post', path: `${GW}/heartbeat`, summary: 'Liveness, version, capabilities', auth: 'gateway', body: heartbeatSchema, rateLimit: '120/min/IP', errors: [400, 401, 403] },
-  { method: 'post', path: `${GW}/telemetry`, summary: 'Probe results, gateway stats, device inventory', auth: 'gateway', body: telemetrySchema, status: 202, rateLimit: '120/min/IP', errors: [400, 401, 403] },
-  { method: 'post', path: `${GW}/commands/poll`, summary: 'Fetch queued commands (marks them delivered)', auth: 'gateway', rateLimit: '120/min/IP', audit: 'command.delivered', errors: [401, 403] },
-  { method: 'post', path: `${GW}/commands/:commandId/result`, summary: 'Report a command result', auth: 'gateway', body: commandResultSchema, rateLimit: '120/min/IP', audit: 'command.result', errors: [400, 401, 403, 404, 409] },
-  { method: 'post', path: `${GW}/keys/rotate`, summary: 'Replace the device key (signed with old key, proof from new key)', auth: 'gateway', body: keyRotateSchema, rateLimit: '120/min/IP', audit: 'gateway.key_rotated', errors: [400, 401, 403, 409] },
+  { method: 'post', path: `${GW}/heartbeat`, summary: 'Liveness, version, capabilities', auth: 'gateway', body: heartbeatSchema, rateLimit: '120/min/gateway', errors: [400, 401, 403] },
+  { method: 'post', path: `${GW}/telemetry`, summary: 'Probe results, gateway stats, device inventory', auth: 'gateway', body: telemetrySchema, status: 202, rateLimit: '120/min/gateway', errors: [400, 401, 403] },
+  { method: 'post', path: `${GW}/commands/poll`, summary: 'Fetch queued commands (marks them delivered)', auth: 'gateway', rateLimit: '120/min/gateway', audit: 'command.delivered', errors: [401, 403] },
+  { method: 'post', path: `${GW}/commands/:commandId/result`, summary: 'Report a command result', auth: 'gateway', body: commandResultSchema, rateLimit: '120/min/gateway', audit: 'command.result', errors: [400, 401, 403, 404, 409] },
+  { method: 'post', path: `${GW}/keys/rotate`, summary: 'Replace the device key (signed with old key, proof from new key)', auth: 'gateway', body: keyRotateSchema, rateLimit: '120/min/gateway', audit: 'gateway.key_rotated', errors: [400, 401, 403, 409] },
 ];
 
 function jsonSchema(schema: z.ZodType, io: 'input' | 'output' = 'input') {

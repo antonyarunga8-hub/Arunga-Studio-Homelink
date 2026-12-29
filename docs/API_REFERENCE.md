@@ -54,8 +54,8 @@
 
 | Method | Path | Purpose | Auth | Permission | Success | Errors | Audit |
 |---|---|---|---|---|---|---|---|
-| GET | `/api/v1/home-link/account/export` | Download personal data as JSON | bearer | — | 200 | — | `account.export` |
-| POST | `/api/v1/home-link/account/delete` | Delete the account (password + "DELETE"); 409 if owning a shared household | bearer | — | 204 | 400, 409 | `account.delete` |
+| GET | `/api/v1/home-link/account/export` | Download personal data as JSON | bearer | — | 200 | 429 | `account.export` |
+| POST | `/api/v1/home-link/account/delete` | Delete the account (password + "DELETE"); 409 if owning a shared household | bearer | — | 204 | 400, 409, 429 | `account.delete` |
 
 ### Households, monitoring and activity
 
@@ -108,6 +108,7 @@
 | GET | `/api/v1/home-link/households/:householdId/devices` | Device inventory with filters | bearer | `devices.read` | 200 | 404 | — |
 | GET | `/api/v1/home-link/households/:householdId/devices/:deviceId` | Device detail with recent events | bearer | `devices.read` | 200 | 404 | — |
 | PATCH | `/api/v1/home-link/households/:householdId/devices/:deviceId` | Name, category, group, owner label, private flag | bearer | `devices.update` | 200 | 400, 403, 404 | `device.update` |
+| DELETE | `/api/v1/home-link/households/:householdId/devices/:deviceId` | Forget a device and its history (it reappears if still connected) | bearer | `devices.update` | 204 | 403, 404 | `device.remove` |
 
 ### Notifications
 

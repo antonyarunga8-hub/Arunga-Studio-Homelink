@@ -25,7 +25,7 @@ describe('DevDataBanner', () => {
 
 describe('LatencyChart', () => {
   it('renders an accessible data table and a gap for unreachable points', () => {
-    const base = { gatewayId: 'g', receivedAt: '', dnsOk: true, dnsLatencyMs: 10, deviceCount: 1, onlineDeviceCount: 1, devicesSource: 'measured' as const };
+    const base = { gatewayId: 'g', receivedAt: '', dnsOk: true, dnsLatencyMs: 10, deviceCount: 1, onlineDeviceCount: 1, devicesAvailable: true, devicesSource: 'measured' as const };
     render(
       <LatencyChart
         points={[

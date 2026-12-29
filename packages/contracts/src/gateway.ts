@@ -147,6 +147,8 @@ export const telemetrySchema = z
       .object({
         items: z.array(observedDeviceSchema).max(512),
         source: z.enum(DATA_SOURCES),
+        /** False when the router's device list could not be read; `items` is then ignored. */
+        available: z.boolean().optional(),
       })
       .strict(),
   })

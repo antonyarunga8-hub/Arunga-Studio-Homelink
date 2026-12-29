@@ -12,7 +12,7 @@ import {
 } from '@homelink/contracts';
 import type { Env } from '../../config/env';
 import { mailer } from '../../infrastructure/mailer';
-import { getDummyHash, hashPassword, verifyPassword } from '../../lib/crypto';
+import { getDummyHash, hashPassword, needsRehash, verifyPassword } from '../../lib/crypto';
 import { badRequest, conflict, HttpError, notFound, unauthorized } from '../../lib/errors';
 import { authenticate } from '../../middleware/authenticate';
 import { parse } from '../../middleware/validate';
@@ -23,10 +23,12 @@ import {
   createAuthToken,
   issueAccessToken,
   issueRefreshToken,
+  revokeFamily,
   revokeRefreshFamily,
   rotateRefreshToken,
   userDto,
 } from './auth.service';
+import { revokeFirebaseSessions } from './firebase';
 
 const REFRESH_COOKIE = 'hl_refresh';
 const RESET_TTL_MS = 30 * 60_000;
@@ -117,35 +119,44 @@ export function authRoutes(env: Env): Router {
     const input = parse(loginSchema, req.body);
     const user = await User.findOne({ email: input.email }).select('+passwordHash');
     const now = new Date();
-    if (user?.lockedUntil && user.lockedUntil > now) {
-      await audit(req, { actorType: 'user', actorId: user._id, actorLabel: input.email, action: 'auth.login', outcome: 'denied', metadata: { reason: 'locked' } });
+    const refuseLocked = async (u: UserDoc) => {
+      await audit(req, { actorType: 'user', actorId: u._id, actorLabel: input.email, action: 'auth.login', outcome: 'denied', metadata: { reason: 'locked' } });
       throw new HttpError(429, 'too_many_attempts', 'Too many failed sign-in attempts. Try again later or reset your password.');
-    }
+    };
+    if (user?.lockedUntil && user.lockedUntil > now) await refuseLocked(user);
     // Always run scrypt so response time does not reveal whether the email exists.
     const ok = await verifyPassword(input.password, user?.passwordHash ?? (await getDummyHash()));
     if (!user || !ok || user.status !== 'active') {
       if (user) {
-        const failed = (user.failedLoginCount ?? 0) + 1;
-        const lock = failed >= env.LOGIN_LOCKOUT_THRESHOLD;
-        await User.updateOne(
-          { _id: user._id },
-          lock
-            ? { failedLoginCount: 0, lockedUntil: new Date(now.getTime() + env.LOGIN_LOCKOUT_MINUTES * 60_000) }
-            : { failedLoginCount: failed },
+        // Atomic, so guesses sent in parallel are all counted.
+        await User.updateOne({ _id: user._id }, { $inc: { failedLoginCount: 1 } });
+        const locked = await User.updateOne(
+          { _id: user._id, failedLoginCount: { $gte: env.LOGIN_LOCKOUT_THRESHOLD } },
+          { failedLoginCount: 0, lockedUntil: new Date(now.getTime() + env.LOGIN_LOCKOUT_MINUTES * 60_000) },
         );
-        if (lock) {
+        if (locked.modifiedCount) {
           await audit(req, { actorType: 'user', actorId: user._id, actorLabel: input.email, action: 'auth.lockout', outcome: 'denied', metadata: { minutes: env.LOGIN_LOCKOUT_MINUTES } });
         }
       }
       await audit(req, { actorType: 'user', actorId: user?._id, actorLabel: input.email, action: 'auth.login', outcome: 'failure' });
       throw unauthorized('Email or password is incorrect');
     }
-    user.lastLoginAt = now;
-    user.failedLoginCount = 0;
-    user.lockedUntil = undefined;
-    await user.save();
-    await audit(req, { actorType: 'user', actorId: user._id, actorLabel: user.email, action: 'auth.login', outcome: 'success' });
+    // Refuse if other attempts locked the account while this one was checked.
+    const accepted = await User.updateOne(
+      { _id: user._id, status: 'active', tokenVersion: user.tokenVersion, $or: [{ lockedUntil: null }, { lockedUntil: { $lte: now } }] },
+      { lastLoginAt: now, failedLoginCount: 0, $unset: { lockedUntil: '' } },
+    );
+    if (accepted.matchedCount === 0) await refuseLocked(user);
+    if (needsRehash(user.passwordHash!)) {
+      await User.updateOne({ _id: user._id, passwordHash: user.passwordHash }, { passwordHash: await hashPassword(input.password) });
+    }
     const refresh = await issueRefreshToken(env, user._id, req.get('user-agent'));
+    // A password reset, "sign out everywhere" or account disable that ran meanwhile wins.
+    if (!(await User.exists({ _id: user._id, status: 'active', tokenVersion: user.tokenVersion }))) {
+      await revokeFamily(refresh.family);
+      throw unauthorized('Email or password is incorrect');
+    }
+    await audit(req, { actorType: 'user', actorId: user._id, actorLabel: user.email, action: 'auth.login', outcome: 'success' });
     await sendSession(env, req, res, user, refresh);
   });
 
@@ -153,7 +164,7 @@ export function authRoutes(env: Env): Router {
     const type = clientType(req);
     const presented: unknown = type === 'web' ? req.cookies?.[REFRESH_COOKIE] : req.body?.refreshToken;
     if (typeof presented !== 'string' || presented.length < 32 || presented.length > 200) throw unauthorized('Session expired');
-    const { user, refreshToken, family } = await rotateRefreshToken(env, presented, req.get('user-agent'));
+    const { user, refreshToken, family } = await rotateRefreshToken(env, presented, req.get('user-agent'), req);
     await sendSession(env, req, res, user, { token: refreshToken, family });
   });
 
@@ -313,7 +324,8 @@ export function authRoutes(env: Env): Router {
   /** Signs the user out everywhere: invalidates all access and refresh tokens. */
   r.post('/sessions/revoke-all', authed, async (req, res) => {
     const userId = req.auth!.userId;
-    await User.updateOne({ _id: userId }, { $inc: { tokenVersion: 1 } });
+    const user = await User.findByIdAndUpdate(userId, { $inc: { tokenVersion: 1 } });
+    if (env.AUTH_PROVIDER === 'firebase' && user?.firebaseUid) await revokeFirebaseSessions(env, user.firebaseUid);
     await RefreshToken.updateMany({ userId, revokedAt: null }, { revokedAt: new Date() });
     await audit(req, { actorType: 'user', actorId: userId, actorLabel: req.auth!.email, action: 'auth.revoke_all_sessions', outcome: 'success' });
     res.clearCookie(REFRESH_COOKIE, { ...cookieOptions(env), maxAge: undefined });

@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { verify } from 'node:crypto';
 import {
   commandResultSchema,
@@ -7,6 +8,7 @@ import {
   heartbeatSchema,
   keyRotateSchema,
   keyRotationProofString,
+  roleHas,
   telemetrySchema,
   SIGNATURE_MAX_SKEW_MS,
   type EnrollResponse,
@@ -15,6 +17,8 @@ import {
 import type { Env } from '../../config/env';
 import { sha256Hex } from '../../lib/crypto';
 import { badRequest, conflict, HttpError } from '../../lib/errors';
+import { inc } from '../../infrastructure/metrics';
+import { activeRole } from '../households/member-access';
 import { gatewayAuth, ed25519KeyFromBase64, keyFingerprint } from '../../middleware/gateway-auth';
 import { objectId, parse } from '../../middleware/validate';
 import { claimCommands, GatewayCommand, recordResult } from '../commands/commands';
@@ -29,6 +33,20 @@ import { Gateway, GatewayEnrollment } from './gateway.models';
 /** Machine-to-machine API used only by Home Link gateway agents. */
 export function gatewayApiRoutes(env: Env): Router {
   const r = Router();
+  /** Runs after the signature check, so nobody can use up another gateway's allowance. */
+  const perGateway: RequestHandler = rateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    skip: () => env.RATE_LIMIT_DISABLED,
+    keyGenerator: (req) => String(req.gateway!.id),
+    handler: (req, res) => {
+      inc('rateLimited');
+      res.status(429).json({ error: { code: 'rate_limited', message: 'Too many requests, try again later', requestId: String(req.id) } });
+    },
+  });
+  const signed = [gatewayAuth(env), perGateway];
 
   r.post('/enroll', async (req, res) => {
     const input = parse(enrollRequestSchema, req.body);
@@ -40,6 +58,9 @@ export function gatewayApiRoutes(env: Env): Router {
     } catch {
       throw badRequest('Invalid public key');
     }
+
+    // Checked before the one-time code is spent, so the code stays usable.
+    if (await Gateway.exists({ publicKey: input.publicKey })) throw conflict('This device key is already enrolled');
 
     const now = new Date();
     const enrollment = await GatewayEnrollment.findOneAndUpdate(
@@ -54,8 +75,11 @@ export function gatewayApiRoutes(env: Env): Router {
       throw new HttpError(401, 'invalid_enrollment_code', 'Enrollment code is invalid, used or expired');
     }
 
-    if (await Gateway.exists({ publicKey: input.publicKey })) {
-      throw conflict('This device key is already enrolled');
+    // A code is only as good as its creator's current authority.
+    const creatorRole = await activeRole(enrollment.householdId, enrollment.createdBy);
+    if (!creatorRole || !roleHas(creatorRole, 'gateways.enroll')) {
+      await audit(req, { householdId: enrollment.householdId, actorType: 'gateway', actorLabel: `unenrolled (${input.platform})`, action: 'gateway.enroll', outcome: 'denied', metadata: { reason: 'creator_lost_access' } });
+      throw new HttpError(401, 'invalid_enrollment_code', 'Enrollment code is invalid, used or expired');
     }
 
     const gateway = await Gateway.create({
@@ -85,6 +109,15 @@ export function gatewayApiRoutes(env: Env): Router {
       metadata: { kind: input.kind, platform: input.platform, keyFingerprint: gateway.keyFingerprint, agentVersion: input.agentVersion },
     });
 
+    await notify({
+      householdId: enrollment.householdId,
+      type: 'security.gateway',
+      title: 'Gateway paired',
+      body: `${gateway.name} was paired and can now report on this network. Key ${gateway.keyFingerprint.slice(0, 19)}…`,
+      link: `/h/${enrollment.householdId}/gateways`,
+      dedupeKey: `enroll:${gateway._id}`,
+    });
+
     const body: EnrollResponse = {
       gatewayId: String(gateway._id),
       householdId: String(enrollment.householdId),
@@ -94,7 +127,7 @@ export function gatewayApiRoutes(env: Env): Router {
     res.status(201).json(body);
   });
 
-  r.post('/heartbeat', gatewayAuth(env), async (req, res) => {
+  r.post('/heartbeat', ...signed, async (req, res) => {
     const input = parse(heartbeatSchema, req.body);
     const now = new Date();
     const gw = req.gateway!;
@@ -131,7 +164,7 @@ export function gatewayApiRoutes(env: Env): Router {
 
   /* ---------- Commands (allowlisted; see contracts/commands.ts) ---------- */
 
-  r.post('/commands/poll', gatewayAuth(env), async (req, res) => {
+  r.post('/commands/poll', ...signed, async (req, res) => {
     const items = await claimCommands(req.gateway!.id);
     for (const c of items) {
       await audit(req, {
@@ -146,10 +179,11 @@ export function gatewayApiRoutes(env: Env): Router {
         metadata: { type: c.type },
       });
     }
-    res.json({ items });
+    // The agent judges expiry by this clock, not by the router's, which is often wrong.
+    res.json({ items, serverTime: new Date().toISOString() });
   });
 
-  r.post('/commands/:commandId/result', gatewayAuth(env), async (req, res) => {
+  r.post('/commands/:commandId/result', ...signed, async (req, res) => {
     const input = parse(commandResultSchema, req.body);
     const updated = await recordResult(req.gateway!.id, objectId(req.params.commandId), input);
     await audit(req, {
@@ -168,7 +202,7 @@ export function gatewayApiRoutes(env: Env): Router {
 
   /* ---------- Key rotation ---------- */
 
-  r.post('/keys/rotate', gatewayAuth(env), async (req, res) => {
+  r.post('/keys/rotate', ...signed, async (req, res) => {
     const input = parse(keyRotateSchema, req.body);
     const gw = req.gateway!;
     let newKey;
@@ -222,7 +256,7 @@ export function gatewayApiRoutes(env: Env): Router {
     res.json({ ok: true, keyFingerprint: updated.keyFingerprint, rotatedAt: now.toISOString() });
   });
 
-  r.post('/telemetry', gatewayAuth(env), async (req, res) => {
+  r.post('/telemetry', ...signed, async (req, res) => {
     const input = parse(telemetrySchema, req.body);
     const observedAt = new Date(input.observedAt);
     const now = Date.now();
