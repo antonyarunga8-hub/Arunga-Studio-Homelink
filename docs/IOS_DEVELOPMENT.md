@@ -1,10 +1,8 @@
 # iOS app
 
-**Status: IMPLEMENTED, NOT VERIFIED.** The code and tests were written on
-Windows, where Swift for iOS cannot be compiled. Nothing here has been built or
-run yet. The first real compile and test run will be the `iOS` job in
-`.github/workflows/mobile.yml` on a GitHub macOS runner, once the branch is
-pushed. Expect that run to surface compile errors that need fixing.
+**Status: builds and passes its unit and UI tests in CI on an iPhone simulator
+(Intel Mac). The arm64 iPhone build compiles. Never run on a physical iPhone.**
+Results: [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
 
 ## Stack
 
@@ -27,13 +25,14 @@ ios/
 ## Features
 
 Sign in / register; household create and switch; overview with health score
-and reasons; devices with search, detail and editing (by permission);
+and reasons; devices with search, detail and renaming (by permission);
 diagnostics with run and troubleshooting report; notifications list; gateways
-with pairing (with privacy notice), commands, confirmed restart and removal;
+with pairing (with privacy notice), status and device refresh, and removal;
 members with invite, role change and removal; account with profile, password,
 sessions, sign out everywhere, export, account deletion, theme and an app lock
-(Face ID / Touch ID / passcode). Offline: last saved responses are shown with
-an "offline" banner.
+(Face ID / Touch ID / passcode). Offline: the last saved
+households, overview, devices and alerts are shown with an "offline" banner;
+other screens need a connection.
 
 ## Security
 
@@ -41,7 +40,8 @@ an "offline" banner.
   `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`; access token in memory.
 * `X-HL-Client: native`; refreshes are serialised so a refresh token is used once.
 * Cached responses use file protection
-  (`completeUntilFirstUserAuthentication`) and are deleted at sign-out.
+  (`completeUntilFirstUserAuthentication`) and are deleted when the session ends, by sign-out or otherwise. HTTP
+  answers are not cached on disk.
 * Default App Transport Security (HTTPS only); Debug points at `localhost`.
 
 ## Not included
@@ -59,17 +59,19 @@ xcodebuild test -project HomeLink.xcodeproj -scheme HomeLink \
   -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO
 ```
 
-Set `HLAPIBaseURL` in `project.yml` for a real server. Signing and release:
+Set `HL_API_BASE_URL` and `HL_WEB_BASE_URL` in `project.yml` for a real server. Signing and release:
 [MOBILE_RELEASE_GUIDE.md](MOBILE_RELEASE_GUIDE.md).
 
 ## Tests (run in CI on a simulator, see [CI_CD.md](CI_CD.md))
 
-* `APIClientTests` (6): login stores the refresh token and sends the native
+* `APIClientTests` (10): an ended session leaves no household or saved data
+  behind; a link opened before loading is followed afterwards; signing out during
+  a refresh stays signed out; mark all read names the household; login stores the refresh token and sends the native
   header; expired access token refreshes once and retries; rejected refresh
   forgets the token and reports session loss; an unanswered refresh keeps the
   session; server error messages surface;
   diagnostics command body and idempotency key.
-* `LogicTests` (6): role grants match the server, invite-token extraction,
+* `LogicTests` (7): a failed refresh keeps data but says so; role grants match the server, invite-token extraction,
   password rules, relative time, masked MACs are not searchable, session
   descriptions.
 * `LaunchTests` (1): signed-out launch shows sign-in.

@@ -9,7 +9,8 @@ Real `.env` files are git-ignored and must never be committed.
 
 | Variable | Default | Allowed | Notes |
 |---|---|---|---|
-| `NODE_ENV` | development | development, test, production | Production enables the guards below. |
+| `NODE_ENV` | — (required) | development, test, production | Production enables the guards below. No default, so a forgotten setting cannot quietly switch them off. |
+| `LOG_LEVEL` | info | pino levels | Read by the logger; tests are silent. |
 | `PORT` | 4000 | 1–65535 | Render sets this. |
 | `MONGODB_URI` | — (required) | URI | Secret. Atlas SRV string in production. |
 | `CORS_ORIGINS` | http://localhost:5173 | comma list | Exact web origins. |
@@ -47,8 +48,9 @@ Real `.env` files are git-ignored and must never be committed.
 
 | Setting | Where | Notes |
 |---|---|---|
-| Android API URL | `-PhomelinkApiBaseUrl=…` or `~/.gradle/gradle.properties` | Release builds fail on non-HTTPS. Debug uses `http://10.0.2.2:4000/`. |
-| iOS API URL | `HLAPIBaseURL` in `ios/project.yml` (Debug / Release) | Release value is an `.invalid` placeholder until a deployment exists. |
+| Android API URL | `-PhomelinkApiBaseUrl=…` or `~/.gradle/gradle.properties` | Must be HTTPS. Without it, debug uses `http://10.0.2.2:4000/`. |
+| Android web URL | `-PhomelinkWebBaseUrl=…` | Where invitation links point. Defaults to the API URL; set it when the web app has its own address. |
+| iOS API and web URL | `HL_API_BASE_URL`, `HL_WEB_BASE_URL` in `ios/project.yml` (Debug / Release) | Release value is an `.invalid` placeholder until a deployment exists. |
 
 ## Gateway agent
 

@@ -18,6 +18,14 @@ Status key: **Tested** = verified on physical hardware · **Documented** = suppo
 
 Commands on every adapter: `diagnostics.run`, `inventory.refresh`, `status.refresh`, `agent.version`, `config.refresh`, `agent.restart` (agent process only). Local gateway check: Linux adapter reads `/proc/net/route` and ARP; OpenWrt adapter reads the LAN bridge `operstate`. Agent binaries: linux arm64, arm (v7), mipsle (softfloat), amd64 — cross-compiled in CI, never run on a router.
 
+## Presence
+
+Linux keeps a device in the neighbour table after it leaves, until something
+tries to reach it. With each report the agent therefore sends one empty UDP
+packet to the private addresses already in that table (it never scans for
+others), so a device that left is reported offline about one report later. This
+is tested with fixtures only: step 4 below must confirm it on a real network.
+
 ## Hardware verification checklist (to be run on a reference OpenWrt device)
 
 1. Record model, OpenWrt version, target/arch, hostapd version.

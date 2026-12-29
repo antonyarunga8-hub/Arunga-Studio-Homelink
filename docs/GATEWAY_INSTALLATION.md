@@ -67,7 +67,7 @@ machine running it. The server refuses development gateways when
 
 | Command | Use |
 |---|---|
-| `homelink-agent status` | Show enrollment, key fingerprint, last report and buffered reports |
-| `homelink-agent rotate-key` | Rotate the device key now |
+| `homelink-agent status` | Show enrollment, public key, last report, last error and buffered reports. Saved at once on a change, otherwise about every 5 minutes |
+| `homelink-agent rotate-key` | Rotate the device key now; a running agent switches to it by itself |
 | `homelink-agent version` | Print the agent version |
-| `homelink-agent decommission` | Delete the local key, enrollment and buffer (also remove the gateway in the app) |
+| `homelink-agent decommission` | Delete the local key, enrollment and buffer; a running agent stops within 30 seconds (also remove the gateway in the app) |

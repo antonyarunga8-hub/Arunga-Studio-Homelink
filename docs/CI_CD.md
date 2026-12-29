@@ -21,12 +21,13 @@ update asks for one macOS runner. A newer commit cancels the older run.
 
 | Job | Runner | Steps |
 | --- | --- | --- |
-| Android | ubuntu-24.04 | JDK 17, SDK platform 35, build tools 35.0.0 → Gradle wrapper validation → `testDebugUnitTest` → `lintDebug` → `assembleDebug assembleDebugAndroidTest` → `scripts/ci/verify-apks.sh` (alignment, signature, code, package, test target) |
+| Android | ubuntu-24.04 | JDK 17, SDK platform 35, build tools 35.0.0 → Gradle wrapper validation → `testDebugUnitTest` → `lintDebug` → `assembleDebug assembleDebugAndroidTest` → `assembleRelease` (minified, unsigned) → `scripts/ci/verify-apks.sh` (alignment, signature, code, package, test target) |
+| Android UI | ubuntu-24.04 | Android 14 emulator → `connectedDebugAndroidTest` → `scripts/ci/count-junit.py` (fails if no test ran) |
 | iOS | macos-15-intel | Xcode 16.4, XcodeGen 2.49.1 (checksum pinned) → generate the project → start an iPhone simulator that Xcode's SDK supports → `build-for-testing` → `test-without-building` (unit + UI tests) → check the result bundle → compile the unsigned Release app for arm64 iPhones |
-| Mobile result | ubuntu-24.04 | Fails unless both passed; names a missing macOS runner as an infrastructure problem |
+| Mobile result | ubuntu-24.04 | Fails unless all three passed; names a missing macOS runner as an infrastructure problem |
 
 Artifacts, kept 14 days: `homelink-debug-apk` (app and test APKs),
-`android-reports` (unit tests and lint), `ios-results` (logs,
+`android-reports` (unit tests and lint), `android-ui-results`, `ios-results` (logs,
 `HomeLink.xcresult`, simulator app). The project has no Swift package
 dependencies, so there is nothing to resolve or cache on iOS.
 
@@ -49,9 +50,6 @@ attempts, one got a Mac in 4 seconds and one never got a Mac.
 *Re-run failed jobs*. Once the workflow is on `main`, *Run workflow* can also pick
 the arm64 `macos-15` runner.
 
-Instrumented Android UI tests (`connectedDebugAndroidTest`) need an emulator and
-are not run in CI yet; their APK is built so they compile.
-
 ## Running the same checks locally
 
 ```bash
@@ -66,5 +64,5 @@ node scripts/e2e-journeys.mjs <agent-binary> <empty-dir>            # needs a ru
 
 ESLint/Prettier (no configuration yet), browser E2E (Playwright) and automated
 accessibility audits, the live end-to-end journey script (it needs a running API
-and agent), emulator/device UI tests, and any deployment. There is **no CD**:
+and agent), tests on physical devices, and any deployment. There is **no CD**:
 deployments are manual and need approval.

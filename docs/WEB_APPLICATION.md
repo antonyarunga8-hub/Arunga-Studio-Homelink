@@ -20,13 +20,14 @@
 | `/h/:householdId/activity` | Audit log | `audit.read` |
 | `/h/:householdId/settings` | Household rename/time zone, ownership transfer, deletion, theme | member; actions by permission |
 | `/h/:householdId/account` | Profile, password, sessions, sign out everywhere, email verification, export, account deletion | signed-in |
+| `/account` | The same account page for people without a household | signed-in |
 | `/invite` | Invitation preview and accept (token in URL fragment) | waits for auth status |
 | `/forgot-password`, `/reset-password`, `/verify-email` | Account recovery and verification | public |
 | `/admin` | Platform admin console: overview, users, households, gateways, audit, jobs | platform role |
 
 ## Data
-- `src/lib/api.ts` — fetch wrapper; in-memory access token; single-flight silent refresh on 401; uniform `ApiRequestError`.
-- `src/lib/queries.ts` — all server state through TanStack Query; live views refetch every 30 s; command lists poll every 3 s while a command is queued or delivered.
+- `src/lib/api.ts` — fetch wrapper; in-memory access token; single-flight token refresh on 401 (not for sign-in, registration, password reset or email confirmation); uniform `ApiRequestError`.
+- `src/lib/queries.ts` — all server state through TanStack Query; live views refetch every 15 to 60 s; if a refetch fails the page keeps its data and says it could not refresh; command lists poll every 3 s while a command is queued or delivered.
 - Long lists (activity, incidents, commands, notifications, admin) load in pages with "Load older".
 - Session expiry: when the server refuses a refresh the app returns to sign-in with "Your session ended". If the server cannot be reached at start, a retry screen appears instead of sign-in. Offline: a banner appears and queries pause.
 - Validation schemas are imported from `@homelink/contracts`, so forms enforce the same rules as the API.
@@ -38,7 +39,7 @@
 - Layout: asymmetric bento grid on the overview (health 7/12, metrics 5/12, chart 8/12, side stack 4/12), single column on phones.
 
 ## Accessibility
-Skip link; visible focus rings; 44 px minimum touch targets; status never by colour alone (text labels with dots and ring); chart has an `aria-label` and a visually hidden data table; form errors wired with `aria-invalid`/`aria-describedby`; `prefers-reduced-motion` disables animation; native `<dialog>` for confirmations.
+Skip link; visible focus rings; 44 px minimum touch targets; status never by colour alone (text labels with dots and ring); chart has an `aria-label` and a visually hidden data table of the last 30 points; form errors wired with `aria-invalid`/`aria-describedby`; `prefers-reduced-motion` disables animation; native `<dialog>` for confirmations.
 
 ## Honesty rules in the UI
 - Development gateways show a persistent banner and "Simulated" badges.

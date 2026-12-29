@@ -60,7 +60,7 @@ Gateways authenticate separately with signed requests (see
 | Control | Setting |
 |---|---|
 | Per-IP rate limits | login 10/15 min, register 10/h, refresh 60/15 min, password reset 5/15 min, password change 10/15 min, email verification 10/15 min |
-| Per-account lockout | `LOGIN_LOCKOUT_THRESHOLD` (10) consecutive failures lock the account for `LOGIN_LOCKOUT_MINUTES` (15). The response stays "Email or password is incorrect" so lockout does not reveal account existence. |
+| Per-account lockout | `LOGIN_LOCKOUT_THRESHOLD` (10) consecutive failures lock the account for `LOGIN_LOCKOUT_MINUTES` (15). While locked, even the correct password gets "Email or password is incorrect", so lockout does not reveal account existence. |
 | Error messages | Generic for credentials; validation errors never echo secrets. |
 
 ## Account deletion and export

@@ -7,7 +7,7 @@
 | Piece | Host | Notes |
 | --- | --- | --- |
 | Web (`web/dist`) | Firebase Hosting (Spark) | SPA rewrite, CSP and security headers are in [`firebase.json`](../firebase.json) (not deployed). `connect-src` allows any `https:` origin because the API host is not chosen yet; narrow it to that host before release |
-| API (`server/dist`) | Render Free web service | Build `npm ci && npm run build -w server`; start `npm start -w server`; health check `/health/ready` |
+| API (`server/dist`) | Render Free web service | Build `npm ci --include=dev && npm run build -w server` (with `NODE_ENV=production`, plain `npm ci` leaves out the build tools); start `npm start -w server`; health check `/health/ready` |
 | Database | MongoDB Atlas M0 | Replica set (transactions work); restrict network access; dedicated DB user with readWrite on the Home Link database only |
 | Identity | Firebase Auth (optional) | `AUTH_PROVIDER=firebase`, service account through Render secret files |
 
@@ -18,7 +18,7 @@
 4. Deploy the API; confirm `GET /health/ready` returns `{"status":"ok","database":"up"}`.
 5. Build web with `VITE_API_BASE_URL=<render URL>`; deploy to Firebase Hosting.
 6. Smoke test: register → household → pairing code; enroll a Linux or OpenWrt agent against the HTTPS URL; run diagnostics from the app.
-7. Grant the first platform admin with `npm run admin:grant -w server` from a Render shell.
+7. Grant the first platform admin with `npm run admin:grant -w server` from a machine that has the repository and the production `MONGODB_URI` (Render Free has no shell).
 8. Rebuild the mobile apps with the real API URL ([MOBILE_RELEASE_GUIDE.md](MOBILE_RELEASE_GUIDE.md)).
 
 ## Free-tier constraints

@@ -13,6 +13,7 @@ VERIFIED, IMPLEMENTED NOT VERIFIED, BLOCKED, NOT STARTED.
 | Firebase sign-in unverified | Firebase project credentials | `AUTH_PROVIDER=firebase` path exists but has never run. |
 | Not deployed | Approval to deploy to Render / Atlas | No production URL; mobile release builds use `.invalid` placeholder URLs. |
 | iOS app not run on an iPhone | An iPhone and an Apple developer account | Builds and passes tests in CI only, on an Intel simulator; the arm64 iPhone build is compiled but never run. |
+| Android app not run on a phone | An Android phone | Unit tests, lint and four UI tests on an emulator only. |
 | No store submission | Developer accounts, signing keys, approved app IDs | `com.arungastudio.homelink` is a placeholder. |
 | AI troubleshooting | Approved provider and budget | Rule-based engine only; AI marked unavailable. |
 
@@ -57,5 +58,17 @@ VERIFIED, IMPLEMENTED NOT VERIFIED, BLOCKED, NOT STARTED.
   reports, but only internet outages, not DNS, latency or probe-loss incidents.
 * **Paging** uses timestamps: entries created in the same millisecond at a page
   boundary could be skipped.
+* **Presence** depends on the router noticing that a device left. The agent asks it
+  to re-check with every report, but this is untested on real hardware, and
+  devices that sleep deeply can look offline.
+* **Household deletion, accepting an invitation and pairing** are several database
+  writes each, not one transaction. A crash in between leaves something to repeat,
+  not access for the wrong person.
+* **Invitation emails**: a restriction to an address is only as strong as that
+  account's claim to it. Addresses cannot be verified without an email provider.
+* **Time zone** of a household is saved but not used: times are shown in the
+  viewer's own time zone.
+* **Limits**: 10 gateways per household, 2,000 devices per gateway, 5,000 device
+  history entries per household per day.
 * **Agent updates** are manual; the app only shows "update available".
 * **Schema migrations**: none needed so far; no framework in place.

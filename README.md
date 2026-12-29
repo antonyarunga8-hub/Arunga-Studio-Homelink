@@ -23,7 +23,7 @@ Secure home network monitoring, diagnostics and authorised gateway management â€
 | `ios` | Native iOS app (Swift, SwiftUI; XcodeGen project) |
 | `scripts/e2e-journeys.mjs` | Live end-to-end journeys against a running API and the real agent |
 | `.github/workflows/ci.yml` | CI: type check, tests, builds, audits, Go vet/test/cross-compile, govulncheck |
-| `.github/workflows/mobile.yml` | CI: Android unit tests, lint, debug APK; iOS simulator build and tests |
+| `.github/workflows/mobile.yml` | CI: Android unit tests, lint, APKs, emulator UI tests; iOS simulator build and tests |
 
 ## Quick start (local development)
 
@@ -63,7 +63,7 @@ cd gateway; go build -o ../homelink-agent.exe ./cmd/homelink-agent; cd ..
 node scripts/e2e-journeys.mjs ./homelink-agent.exe ./e2e-state
 ```
 
-Actual results of the last local run are recorded in [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md#latest-recorded-results).
+Actual results of the last local run are recorded in [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md).
 
 ## Feature status
 
@@ -87,7 +87,7 @@ Full table with evidence: [docs/PRODUCT_REQUIREMENTS.md](docs/PRODUCT_REQUIREMEN
 | Rule-based troubleshooting (AI unavailable) | VERIFIED |
 | Web application (all workflows, themes, accessibility basics) | IMPLEMENTED; component tests and manual browser checks, no automated E2E/a11y |
 | OpenWrt adapter and procd service | BLOCKED (needs a physical router; fixture-tested only) |
-| Android app | Built: 17/17 unit tests pass, lint has no errors, debug APK produced; IMPLEMENTED, NOT VERIFIED on a device or emulator |
+| Android app | Builds; unit tests, lint and a few UI tests on an emulator run in CI; NOT VERIFIED on a phone |
 | iOS app | Builds and passes its simulator tests in CI; NOT VERIFIED on an iPhone |
 | Deployment | NOT STARTED (needs approval) |
 

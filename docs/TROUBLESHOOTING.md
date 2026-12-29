@@ -29,5 +29,6 @@
 |---|---|
 | Android debug build can't connect | The debug build targets `http://10.0.2.2:4000/` (emulator → host). On a real phone, build with `-PhomelinkApiBaseUrl=https://…` or use adb reverse. |
 | No Android alerts in background | Turn on **Background alerts** in Account; allow notifications (Android 13+). The OS may delay checks; these are not push notifications. |
-| iOS asks for Face ID or passcode on every open | That is the "Lock with Face ID, Touch ID or passcode" setting in Account. |
+| iOS (or Android after a minute away) asks to unlock when opened | That is the "Lock with Face ID, Touch ID or passcode" setting in Account. |
+| "Couldn't refresh, so this may be out of date" | A refresh failed although older data is on screen. Use **Try again**. |
 | "Offline — showing data saved …" banner | The app could not reach the server and is showing the last saved response. It refreshes when you reconnect. |

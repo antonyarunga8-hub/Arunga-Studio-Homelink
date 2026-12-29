@@ -48,7 +48,7 @@ X-HL-Signature: base64(Ed25519(sign, "HL1\n" + METHOD + "\n" + path + "\n" + tim
 The server verifies the signature with the stored public key, rejects
 timestamps more than 5 minutes off (`401 clock_skew`), rejects repeated nonces
 (`401 replay`; nonces are stored until they could no longer pass the time
-check), and rejects revoked gateways (`403 gateway_revoked`) and development
+check), and rejects revoked gateways (`401 gateway_revoked`) and development
 gateways when `ALLOW_DEV_GATEWAYS=false` (`403 dev_gateway_disabled`).
 
 ## Endpoints (`/gateway-api/v1`)
@@ -70,7 +70,7 @@ gateway once its signature is verified.
 
 ## Agent loop
 
-* Heartbeat and telemetry every 60 s (intervals set by the server at
+* Heartbeat and telemetry every 60 s each (intervals set by the server at
   enrollment, minimum 15 s); command poll every 30 s (checked before
   heartbeats in the loop so commands are never starved).
 * **Offline buffering**: telemetry that fails with a retryable error (network,
@@ -96,6 +96,9 @@ gateway once its signature is verified.
    or the response was lost, `RecoverRotation` (on start-up, or as soon as a
    signature is refused) tests which key the server accepts and keeps
    that one.
+5. `rotate-key` and `decommission` are separate processes. A running agent
+   picks up the new key from disk when its next signature is refused (the report
+   is saved and resent), and stops when it finds the enrollment gone.
 
 ## Commands
 

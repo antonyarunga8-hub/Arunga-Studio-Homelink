@@ -10,7 +10,8 @@
 |---|---|---|
 | App ID | `com.arungastudio.homelink` (`.debug` suffix for debug) | `com.arungastudio.homelink` |
 | Version | `versionName` / `versionCode` in `android/app/build.gradle.kts` | `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `ios/project.yml` |
-| API URL | `-PhomelinkApiBaseUrl=https://…` (release build fails on non-HTTPS) | `HLAPIBaseURL` in `project.yml` Release settings |
+| API URL | `-PhomelinkApiBaseUrl=https://…` (release build fails on non-HTTPS) | `HL_API_BASE_URL` in `project.yml` Release settings |
+| Web URL (invitation links) | `-PhomelinkWebBaseUrl=https://…` (defaults to the API URL) | `HL_WEB_BASE_URL` in `project.yml` Release settings |
 
 Replace the `.invalid` placeholder URLs before any release build.
 
@@ -20,7 +21,7 @@ Replace the `.invalid` placeholder URLs before any release build.
    `keytool -genkeypair -v -keystore homelink-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000`
 2. Supply signing through `~/.gradle/gradle.properties` or CI secrets and add
    a `signingConfigs` block reading them. None is committed.
-3. Build: `./gradlew bundleRelease -PhomelinkApiBaseUrl=https://api.example`
+3. Build: `./gradlew bundleRelease -PhomelinkApiBaseUrl=https://api.example -PhomelinkWebBaseUrl=https://app.example`
    (R8 minification is on; check `proguard-rules.pro` if serialization fails).
 4. Play Console: enrol in Play App Signing, complete the Data safety form using
    [PRIVACY_AND_DATA_RETENTION.md](PRIVACY_AND_DATA_RETENTION.md), declare

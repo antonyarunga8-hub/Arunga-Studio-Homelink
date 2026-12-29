@@ -38,11 +38,11 @@ Labels: **VERIFIED** (implemented and tested), **IMPLEMENTED, NOT VERIFIED**,
 | R17 | Email / push delivery | BLOCKED | Provider credentials |
 | R18 | Platform admin console | VERIFIED (API), browser-checked | API tests, browser run |
 | R19 | Data export and account deletion | VERIFIED | API tests, live E2E |
-| R20 | Retention (TTL on every collection) | IMPLEMENTED, NOT VERIFIED | Indexes created; expiry not observed over time |
+| R20 | Retention (TTL on all time-based data) | IMPLEMENTED, NOT VERIFIED | Indexes created; expiry not observed over time |
 | R21 | Rule-based troubleshooting; AI unavailable | VERIFIED | Contract tests, live E2E |
 | R22 | Web app: all workflows, light/dark/system, reduced motion, keyboard | IMPLEMENTED; partly verified | Component tests, manual browser run; no automated a11y audit |
 | R23 | Android app | see [ANDROID_DEVELOPMENT.md](ANDROID_DEVELOPMENT.md) | |
-| R24 | iOS app | IMPLEMENTED, NOT VERIFIED | Needs macOS CI run |
+| R24 | iOS app | VERIFIED ON A SIMULATOR | Builds and passes unit and UI tests in CI; never run on an iPhone |
 | R25 | OpenWrt hardware support | BLOCKED | Physical router |
 | R26 | Deployment | BLOCKED | Approval to deploy |
 

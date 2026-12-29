@@ -1,6 +1,9 @@
 # Android app
 
-**Status: built and unit-tested on Windows; never run on a device or emulator.**
+**Status: built, unit-tested and linted; UI tests run on an emulator in CI. Never run on a physical phone.**
+
+Current results: [TESTING_STRATEGY.md](TESTING_STRATEGY.md). The table below is
+the first build, kept as history.
 
 | Check (2026-12-23, Windows 11, JDK 17.0.21, Android SDK 35 / build-tools 35.0.0) | Result |
 |---|---|
@@ -42,13 +45,19 @@ android/app/src/main/java/com/arungastudio/homelink/
 
 Sign in / register; household create and switch; overview with the health
 score and its reasons, pull to refresh; devices with search, filters, detail
-and editing (by permission; masked MACs not searchable); diagnostics with run,
+and renaming (by permission; masked MACs not searchable); diagnostics with run,
 results and the troubleshooting report; alerts with mark read and optional
 background checks; gateways with pairing (with privacy notice), commands,
-confirmed restart and removal; members with invite, role change and removal;
+status and device refresh, and removal; members with invite, role change and removal;
 account with profile, password, sessions, sign out everywhere, data export,
 account deletion, theme and a biometric app lock. Offline: the last good
-responses are shown with an "Offline — showing data saved …" banner.
+households, overview, devices and alerts are shown with an "Offline — showing
+data saved …" banner; other screens need a connection. If a refresh fails while data is on
+screen, the app says it may be out of date.
+
+The app lock asks at start and after a minute away, and hides the app in the
+recent apps list. It protects against someone holding the unlocked phone; it is
+not extra encryption.
 
 ## Security
 
@@ -79,17 +88,22 @@ from the emulator). Release signing: [MOBILE_RELEASE_GUIDE.md](MOBILE_RELEASE_GU
 
 ## Tests
 
-* `LogicTest` (7): masked MACs not searchable; device filter and sort; role
+* `LogicTest` (10): invitation expiry; the first alert after an empty start; a
+  failed refresh keeps data but says so; masked MACs not searchable; device filter and sort; role
   grants match server rules; invite token extraction; password rules; relative
   time; session descriptions.
-* `SessionAndApiTest` (10, MockWebServer): login stores the rotating refresh
+* `SessionAndApiTest` (14, MockWebServer): refreshing never uses the caller's
+  thread; a Wi-Fi sign-in page is not taken for an answer; signing out during a
+  refresh stays signed out; mark all read names the household; login stores the rotating refresh
   token and sends the native header; an expired access token is refreshed once
   and the request retried; a rejected refresh signs out and forgets the token;
   offline at start opens the app with the saved account; signing out forgets
   it; an unanswered refresh does not sign out; clearing a device name sends null; server error messages reach the user;
   overview falls back to the cache only when offline; commands carry an
   idempotency key.
-* `ComponentsUiTest` (3, instrumented, not run): health ring announced as text;
+* `ColdStartTest` (1, instrumented): the real app opens with a saved session
+  when the server cannot be reached.
+* `ComponentsUiTest` (3, instrumented): health ring announced as text;
   development banner says data is simulated; error state offers retry.
 
 If Gradle reports "Unable to delete directory", OneDrive is locking the build
@@ -100,4 +114,4 @@ folder: pause syncing, or keep the repository outside OneDrive.
 Push notifications (needs FCM credentials), network history charts, activity
 log, notification preferences, household rename/transfer/deletion, leaving a
 household, renaming gateways, admin console (web only). Not tested on a
-physical phone, tablet or emulator; no accessibility scanner run.
+physical phone or tablet; no accessibility scanner run.

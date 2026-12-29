@@ -4,6 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Dates in UTC.
 
 ## Unreleased — branch `phase-2/platform`
 
+### Pull request readiness audit, 2026-12-29
+Findings and evidence: [PR1_READINESS_AUDIT.md](PR1_READINESS_AUDIT.md).
+- **Android**: no longer crashes when opened with a saved session; the app lock
+  locks again after a minute; UI tests run on an emulator in CI.
+- **Android and iOS**: an ended session leaves nothing for the next person; a
+  failed refresh is shown; "Mark all read" affects one household.
+- **Web**: signing in from an invitation returns to it; a failed background
+  refresh no longer discards a pairing code or invitation link; people without a
+  household can sign out; guests can leave.
+- **Agent**: a running agent adopts a key rotated from the command line; devices
+  that left are reported offline sooner; heartbeats are sent; stopping no longer
+  records an outage.
+- **API**: disabling an account ends what that person had delegated; alerts about
+  private devices go only to roles that may see them; storage limits; `NODE_ENV`
+  is now **required**; long outages no longer expire from history.
+
 ### Engineering review, 2026-12-29
 Findings and evidence: [ENGINEERING_REVIEW.md](ENGINEERING_REVIEW.md).
 - **Access**: removing or demoting a member also withdraws their invitations,

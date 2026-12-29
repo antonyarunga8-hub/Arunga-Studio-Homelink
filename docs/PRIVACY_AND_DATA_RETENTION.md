@@ -27,7 +27,7 @@ advice**. Kenya-specific obligations are in
 | Device MAC (raw, plus keyed hash), IP, hostname, connection type, signal, first/last seen, user labels | Show what is on the network (core purpose) | `networkDevices` | TTL **90 days after last seen** (`DEVICE_RETENTION_DAYS`); deleted with the household | Members; full MAC only to `devices.read_identifiers`; private devices hidden from lower roles |
 | Device online/offline events | Device history | `deviceEvents` | `TELEMETRY_RETENTION_DAYS` (30) | Members |
 | Aggregated telemetry (probe results, latency, loss, DNS, gateway load/memory, device counts) — no device identifiers | Health and history | `telemetrySnapshots` | `TELEMETRY_RETENTION_DAYS` (30) | Members |
-| Incidents | Outage history | `incidents` | 180 days | Members |
+| Incidents | Outage history | `incidents` | 180 days after they end | Members |
 | Gateway public key, fingerprint, platform, versions, capabilities | Gateway identity | `gateways` | Until removed; key revoked on removal | Members |
 | Pairing codes (hash) | Pairing | `gatewayEnrollments` | TTL 24 h after expiry | System |
 | Request nonces | Replay protection | `gatewayNonces` | TTL at expiry (minutes) | System |

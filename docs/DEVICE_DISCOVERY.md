@@ -9,7 +9,7 @@ traffic, intercept packets or look at browsing activity.
 | Adapter | Source | What it gives | Label |
 |---|---|---|---|
 | openwrt | `/tmp/dhcp.leases` | IP, hostname the device announced | reported_by_router |
-| openwrt | `/proc/net/arp` on LAN interfaces | presence (complete ARP entry = online) | reported_by_router |
+| openwrt | `/proc/net/arp` on LAN interfaces | presence (complete ARP entry = online; also devices with a lease on another LAN or guest network) | reported_by_router |
 | openwrt | `ubus call hostapd.<iface> get_clients` / `get_status` | Wi-Fi association, band, signal | reported_by_router |
 | linux | `/proc/net/arp` | presence; connection type `unknown` | measured |
 | development | built-in list of six devices (`02:48:4c:…`) | simulated presence changes | simulated |

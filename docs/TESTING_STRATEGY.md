@@ -3,7 +3,7 @@
 | Layer | Tool | What it proves | Location |
 | --- | --- | --- | --- |
 | Contracts | Vitest | Health scoring, RBAC matrix invariants and grant rules, signing strings, strict schemas, command definitions, troubleshooting rules | `packages/contracts/src/*.test.ts` |
-| API integration | Vitest + Supertest + mongodb-memory-server (single-node replica set, real `mongod`) | Auth (rotation, reuse detection, lockout, reset and verification with the dev outbox), routes against all five roles and outsiders, cross-household ID substitution, invitations (reuse, expiry, revocation, email binding), ownership transfer, deletion, gateway signing (replay, tamper, skew, wrong key, revoked), key rotation, commands (permissions, capability, 428 confirmation, idempotency, expiry, timeouts, result validation), incidents and notifications, admin isolation, export and deletion, production config guards | `server/test/vertical-slice.test.ts`, `server/test/phase2.test.ts` |
+| API integration | Vitest + Supertest + mongodb-memory-server (single-node replica set, real `mongod`) | Auth (rotation, reuse detection, lockout, reset and verification with the dev outbox), routes against all five roles and outsiders, cross-household ID substitution, invitations (reuse, expiry, revocation, email binding), ownership transfer, deletion, gateway signing (replay, tamper, skew, wrong key, revoked), key rotation, commands (permissions, capability, 428 confirmation, idempotency, expiry, timeouts, result validation), incidents and notifications, admin isolation, export and deletion, production config guards | `server/test/*.test.ts` |
 | API contract | Vitest | Every route in the source is in the OpenAPI route table and vice versa; household routes declare permissions; `docs/OPENAPI.yaml` and the API reference table are current | `server/test/openapi.test.ts` |
 | Web | Vitest + Testing Library (jsdom) | Health ring text, development banner, chart gaps and accessible table, members page by role, invite page signed out and accept, command history, theme | `web/src/**/*.test.tsx` |
 | Gateway agent | `go test` | Adapters against fixtures, ubus allowlist, local gateway check, offline buffer limits and ordering, command allowlist and strict params, expiry and duplicates, signing, revocation, key rotation and crash recovery, backoff, plain-HTTP refusal, probes | `gateway/internal/**/*_test.go` |
@@ -28,6 +28,26 @@ node scripts/e2e-journeys.mjs <agent> <empty-dir>   # API running with ALLOW_DEV
 
 Point `MONGOMS_SYSTEM_BINARY` at an existing `mongod` to skip the MongoDB
 download in API tests.
+
+## Tests as of the readiness audit
+
+The results that count are the checks on the latest commit of
+[pull request 1](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/pull/1/checks),
+because they run on clean machines.
+
+| Suite | Tests |
+|---|---|
+| Contracts / API / web | 26 / 102 / 29 |
+| Gateway agent (Go, with the race detector) | 52 |
+| Android unit tests | 24 |
+| Android UI tests on an emulator (Android 14) | 4 |
+| iOS unit and UI tests on a simulator | 18 |
+
+Local run on 2026-12-29 (Windows 11): contracts, web, Go and Android unit tests
+passed; Android lint 0 errors, 59 warnings. The API suite was not clean in one go
+on this PC, which was short of memory: the database did not start for three
+files, which passed when run again, and two tests in `phase2.test.ts` hit the
+30-second limit. The live journeys were not repeated after the audit's changes.
 
 ## Results after the engineering review
 
@@ -70,7 +90,7 @@ Pull request 1, commit `a69516f`, 2026-12-29:
 The next commit, `0776594` (docs only), passed on Android, but its iOS job never
 got a Mac and was not tested ([run 5](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52539951928)).
 
-Not covered: instrumented Android tests on an emulator or phone, iOS on a real
+Not covered in that run: instrumented Android tests on an emulator or phone, iOS on a real
 iPhone or an arm64 simulator, signing and store builds.
 
 ## Results before the review
@@ -129,7 +149,6 @@ on `main`.
 
 ## Not yet covered
 
-Browser E2E (Playwright) and automated accessibility audits; Android
-instrumented tests on an emulator; anything iOS until CI runs; TTL expiry over
+Browser E2E (Playwright) and automated accessibility audits; TTL expiry over
 real time; the 30-minute notification cooldown over real time; load testing;
 the Firebase provider; any physical router.
