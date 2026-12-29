@@ -45,7 +45,7 @@ struct RootView: View {
                 case .signedIn(let user):
                     if !model.householdsLoaded && model.householdsError == nil {
                         LoadingView()
-                    } else if let error = model.householdsError, model.households.isEmpty {
+                    } else if let error = model.householdsError, model.current == nil {
                         ErrorCard(message: error) { Task { await model.loadHouseholds() } }.padding()
                     } else if let household = model.current, !creating {
                         MainTabs(user: user, household: household, onNewHousehold: { creating = true })

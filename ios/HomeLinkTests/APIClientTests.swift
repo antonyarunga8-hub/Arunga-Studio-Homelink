@@ -129,4 +129,70 @@ final class APIClientTests: XCTestCase {
         XCTAssertNotNil(key.range(of: "^[A-Za-z0-9_-]{8,64}$", options: .regularExpression))
         XCTAssertEqual(String(data: req.httpBody ?? Data(), encoding: .utf8), #"{"params":{"checks":["dns"],"dnsName":"example.com"},"type":"diagnostics.run"}"#)
     }
+
+    func testMarkAllReadNamesTheHousehold() async throws {
+        StubProtocol.handler = { _ in (200, Data(#"{"updated":1}"#.utf8)) }
+        try await HomeLinkService(api: client).markAllRead("h1")
+        XCTAssertEqual(String(data: StubProtocol.requests.last?.httpBody ?? Data(), encoding: .utf8), #"{"householdId":"h1"}"#)
+    }
+
+    func testSigningOutDuringARefreshStaysSignedOut() async throws {
+        client.adopt(try APIClient.decoder.decode(AuthResponse.self, from: Self.auth("STALE", String(repeating: "K", count: 40))))
+        let store = self.store!
+        StubProtocol.handler = { _ in
+            store.set(APIClient.refreshKey, nil)
+            return (200, Self.auth("NEW", String(repeating: "N", count: 40)))
+        }
+        guard case .rejected = await client.refresh() else { return XCTFail("the late answer was used") }
+        XCTAssertNil(store.get(APIClient.refreshKey))
+    }
+
+    private static let homeId = String(repeating: "a", count: 24)
+    private nonisolated static func households(_ id: String) -> Data {
+        Data(#"{"items":[{"id":"\#(id)","name":"Home","timezone":"UTC","role":"owner","permissions":[],"createdAt":"2026-01-01T00:00:00Z"}]}"#.utf8)
+    }
+
+    func testAnEndedSessionLeavesNothingForTheNextPerson() async throws {
+        let auth = try APIClient.decoder.decode(AuthResponse.self, from: Self.auth("A", String(repeating: "K", count: 40)))
+        client.adopt(auth)
+        let model = AppModel(service: HomeLinkService(api: client))
+        let home = Self.homeId
+        StubProtocol.handler = { req in
+            req.url!.path.hasSuffix("/households") ? (200, Self.households(home)) : (200, Data(#"{"items":[],"unread":0}"#.utf8))
+        }
+        await model.signedIn(auth.user)
+        XCTAssertEqual(model.current?.id, home)
+
+        StubProtocol.handler = { _ in (401, Data("{}".utf8)) }
+        _ = try? await model.service.gateways(home)
+        XCTAssertEqual(model.phase, .signedOut(expired: true))
+        XCTAssertTrue(model.households.isEmpty)
+        XCTAssertNil(model.selectedId)
+        // Nor in the offline copy: with no connection there is nothing to show.
+        StubProtocol.handler = { _ in (503, Data("{}".utf8)) }
+        client.adopt(auth)
+        StubProtocol.handler = { req in (req.url!.path.hasSuffix("/auth/refresh") ? 503 : 401, Data("{}".utf8)) }
+        do {
+            _ = try await model.service.households()
+            XCTFail("old data was shown")
+        } catch let e as APIError {
+            XCTAssertTrue(e.isOffline)
+        }
+    }
+
+    func testALinkOpenedBeforeLoadingIsFollowedAfterwards() async throws {
+        let auth = try APIClient.decoder.decode(AuthResponse.self, from: Self.auth("A", String(repeating: "K", count: 40)))
+        client.adopt(auth)
+        let model = AppModel(service: HomeLinkService(api: client))
+        let home = Self.homeId
+        StubProtocol.handler = { req in
+            req.url!.path.hasSuffix("/households") ? (200, Self.households(home)) : (200, Data(#"{"items":[],"unread":0}"#.utf8))
+        }
+        model.open(url: URL(string: "homelink://h/\(home)/notifications")!)
+        XCTAssertNil(model.pendingSection)
+        await model.signedIn(auth.user)
+        XCTAssertEqual(model.pendingSection, "notifications")
+        await model.signOut()
+        XCTAssertNil(model.pendingSection)
+    }
 }

@@ -25,7 +25,8 @@ final class HomeLinkService {
     private func cached<T: Codable>(_ key: String, _ load: () async throws -> T) async throws -> Loaded<T> {
         do {
             let fresh = try await load()
-            if let data = try? JSONEncoder().encode(fresh) {
+            // Signed out while this was loading: leave nothing behind for the next person.
+            if api.hasRefreshToken, let data = try? JSONEncoder().encode(fresh) {
                 try? data.write(to: cacheURL(key), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             }
             return Loaded(data: fresh, cachedAt: nil)
@@ -164,9 +165,9 @@ final class HomeLinkService {
         try await cached("notifications:\(id)") { try await api.get("api/v1/home-link/notifications?householdId=\(id)&limit=50") }
     }
 
-    func unreadCount() async throws -> Int { (try await api.get("api/v1/home-link/notifications?unread=true&limit=1") as NotificationList).unread }
+    func unreadCount(_ id: String) async throws -> Int { (try await api.get("api/v1/home-link/notifications?householdId=\(id)&unread=true&limit=1") as NotificationList).unread }
     func markRead(_ id: String) async throws { _ = try await api.send("POST", "api/v1/home-link/notifications/\(id)/read") }
-    func markAllRead() async throws { _ = try await api.send("POST", "api/v1/home-link/notifications/read-all") }
+    func markAllRead(_ id: String) async throws { _ = try await api.send("POST", "api/v1/home-link/notifications/read-all", body: ["householdId": id]) }
 
     private func decode<T: Decodable>(_ data: Data) throws -> T { try APIClient.decoder.decode(T.self, from: data) }
 }

@@ -44,4 +44,14 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(Format.describeAgent("HomeLink-iOS/0.1.0"), "Home Link app on iPhone")
         XCTAssertEqual(Format.describeAgent("Mozilla/5.0 (Windows NT 10.0) Chrome/131.0 Safari/537.36"), "Chrome on Windows")
     }
+
+    func testAFailedRefreshKeepsDataButSaysSoUnlessAccessWasLost() {
+        let shown = Phase<Int>.ready(1, cachedAt: nil)
+        let (kept, message) = shown.afterFailure(APIError(code: "http_500", message: "down", status: 500))
+        guard case .ready(1, _) = kept else { return XCTFail("data was dropped") }
+        XCTAssertEqual(message, "down")
+        let (lost, none) = shown.afterFailure(APIError(code: "forbidden", message: "no", status: 403))
+        guard case .failed("no") = lost else { return XCTFail("data stayed after access was lost") }
+        XCTAssertNil(none)
+    }
 }

@@ -35,7 +35,7 @@ final class APIClient {
     private let refresher = TokenRefresher()
     private(set) var accessToken: String?
     /// Called when the server rejects the session (expired, revoked or reused).
-    var onSessionLost: (() -> Void)?
+    var onSessionLost: (@MainActor () -> Void)?
 
     static let decoder = JSONDecoder()
     static let encoder: JSONEncoder = {
@@ -44,7 +44,7 @@ final class APIClient {
         return e
     }()
 
-    init(baseURL: URL, store: SecretStore, session: URLSession = .shared) {
+    init(baseURL: URL, store: SecretStore, session: URLSession = URLSession(configuration: .ephemeral)) { // ephemeral: no copies of answers on disk
         self.baseURL = baseURL
         self.store = store
         self.session = session
@@ -88,6 +88,8 @@ final class APIClient {
         do {
             let (data, res) = try await session.data(for: req)
             let status = (res as? HTTPURLResponse)?.statusCode ?? 0
+            // Signed out (or in as someone else) while waiting: this answer is no longer wanted.
+            guard store.get(Self.refreshKey) == token else { return .rejected }
             if status == 401 || status == 403 {
                 _ = forget()
                 return .rejected

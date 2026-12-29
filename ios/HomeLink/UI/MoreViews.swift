@@ -22,6 +22,7 @@ struct GatewaysView: View {
     let household: HouseholdDTO
     @Environment(AppModel.self) private var model
     @State private var phase: Phase<[GatewayDTO]> = .loading
+    @State private var refreshError: String?
     @State private var newName = ""
     @State private var enrollment: EnrollmentDTO?
     @State private var busy = false
@@ -42,6 +43,7 @@ struct GatewaysView: View {
                     case .loading: LoadingView()
                     case .failed(let m): ErrorCard(message: m) { Task { await load() } }
                     case .ready(let list, _):
+                        RefreshProblem(message: refreshError) { Task { await load() } }
                         let active = list.filter { $0.status != "revoked" }
                         if active.isEmpty { EmptyCard(title: "No gateways", message: "Pair a gateway to start monitoring this household's network.") }
                         ForEach(active) { gatewayCard($0) }
@@ -53,7 +55,7 @@ struct GatewaysView: View {
         .background(BrandBackground())
         .navigationTitle("Gateways")
         .refreshable { await load() }
-        .task { await load() }
+        .keepFresh(household.id) { await load() }
         .confirmationDialog("Remove “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("Remove gateway", role: .destructive) {
                 if let g = removing { act { try await model.service.removeGateway(household.id, g.id); await load() } }
@@ -107,15 +109,18 @@ struct GatewaysView: View {
     private func command(_ g: GatewayDTO, _ type: String) {
         act {
             _ = try await model.service.runCommand(household.id, gateway: g.id, type: type)
-            notice = "Sent. The gateway picks it up on its next check-in (within about a minute)."
+            notice = g.status == "online"
+                ? "Sent. The gateway picks it up on its next check-in (within about a minute)."
+                : "Saved. The gateway is \(g.status); if it does not reconnect within 10 minutes the request expires."
         }
     }
 
     private func load() async {
         do {
             phase = .ready(try await model.service.gateways(household.id), cachedAt: nil)
+            refreshError = nil
         } catch {
-            phase = .failed(error.localizedDescription)
+            (phase, refreshError) = phase.afterFailure(error)
         }
     }
 
@@ -162,6 +167,7 @@ struct MembersView: View {
                 } else if !loaded {
                     LoadingView()
                 } else {
+                    RefreshProblem(message: loadError) { Task { await load() } }
                     if let error { FieldError(error) }
                     ForEach(members) { m in memberCard(m) }
                     if household.can("members.invite") && !me.grantable.isEmpty { inviteCard }
@@ -241,7 +247,7 @@ struct MembersView: View {
             loaded = true
             loadError = nil
         } catch {
-            loadError = error.localizedDescription
+            if !Task.isCancelled { loadError = error.localizedDescription }
         }
     }
 
@@ -269,6 +275,7 @@ struct AccountView: View {
     @State private var currentPw = ""
     @State private var newPw = ""
     @State private var sessions: [SessionDTO] = []
+    @State private var sessionsFailed = false
     @State private var busy = false
     @State private var error: String?
     @State private var notice: String?
@@ -283,7 +290,7 @@ struct AccountView: View {
             if let notice { Section { Text(notice).font(.footnote) } }
             Section("Profile") {
                 TextField("Display name", text: $name)
-                Button("Save name") { act { _ = try await model.service.updateProfile(name: name); notice = "Name saved." } }
+                Button("Save name") { act { model.profileChanged(try await model.service.updateProfile(name: name)); notice = "Name saved." } }
                     .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty || name == user.displayName)
                 LabeledContent("Email", value: user.email)
                 if user.emailVerified { Pill(text: "Verified", tone: .good) } else {
@@ -297,7 +304,8 @@ struct AccountView: View {
             }
             Section {
                 Toggle("Lock with Face ID, Touch ID or passcode", isOn: Binding(get: { model.biometricLock }, set: { model.setBiometricLock($0) }))
-                    .disabled(!LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil))
+                    // Always possible to turn off.
+                    .disabled(!model.biometricLock && !LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil))
             } header: { Text("This device") } footer: { Text("Alerts appear in the app; push notifications need provider credentials that are not set up yet.") }
             Section("Change password") {
                 SecureField("Current password", text: $currentPw).textContentType(.password)
@@ -315,6 +323,7 @@ struct AccountView: View {
                 .disabled(busy || currentPw.isEmpty || Format.passwordProblem(newPw) != nil)
             }
             Section("Where you're signed in") {
+                if sessionsFailed { FieldError("Couldn't load the list of signed-in devices.") }
                 ForEach(sessions) { s in
                     HStack {
                         VStack(alignment: .leading) {
@@ -348,7 +357,12 @@ struct AccountView: View {
         .navigationTitle("Account & security")
         .task {
             name = user.displayName
-            sessions = (try? await model.service.sessions()) ?? []
+            do { sessions = try await model.service.sessions() } catch { sessionsFailed = !Task.isCancelled }
+        }
+        .onDisappear {
+            // Do not leave a copy of the export behind.
+            if let exportFile { try? FileManager.default.removeItem(at: exportFile) }
+            exportFile = nil
         }
         .alert("Delete your account?", isPresented: $deleting) {
             SecureField("Password", text: $deletePw)

@@ -81,6 +81,7 @@ struct OverviewView: View {
     var openTab: (String) -> Void
     @Environment(AppModel.self) private var model
     @State private var phase: Phase<OverviewDTO> = .loading
+    @State private var refreshError: String?
     @State private var summary: NetworkSummary?
     @State private var incidents: [IncidentDTO] = []
     @State private var explain = false
@@ -93,9 +94,10 @@ struct OverviewView: View {
                 case .failed(let m): ErrorCard(message: m) { Task { await load() } }
                 case .ready(let o, let cachedAt):
                     OfflineBanner(cachedAt: cachedAt)
+                    RefreshProblem(message: refreshError) { Task { await load() } }
                     if o.hasDevelopmentData { DevDataBanner() }
                     if o.gateways.isEmpty {
-                        EmptyCard(title: "No gateway paired yet", message: "Home Link needs a gateway agent running on your router or a computer on your network before it can show anything. Pair one under More → Gateways.")
+                        EmptyCard(title: "No gateway paired yet", message: "Home Link needs a gateway agent running on your router or a computer on your network before it can show anything." + (household.can("gateways.enroll") ? " Pair one under More → Gateways." : " Someone who manages this household can pair one."))
                     } else {
                         health(o)
                         metrics(o)
@@ -154,15 +156,7 @@ struct OverviewView: View {
         }
         .navigationTitle("Overview")
         .refreshable { await load() }
-        .task(id: household.id) {
-            await load()
-            // Agents report about once a minute; refresh while visible.
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
-                if Task.isCancelled { break }
-                await load()
-            }
-        }
+        .keepFresh(household.id) { await load() } // agents report about once a minute
     }
 
     private func load() async {
@@ -173,9 +167,9 @@ struct OverviewView: View {
                 incidents = (try? await model.service.incidents(household.id)) ?? []
             }
             phase = .ready(o.data, cachedAt: o.cachedAt)
+            refreshError = nil
         } catch {
-            if case .ready = phase { return }
-            phase = .failed(error.localizedDescription)
+            (phase, refreshError) = phase.afterFailure(error)
         }
     }
 
@@ -221,6 +215,7 @@ struct DevicesView: View {
     let household: HouseholdDTO
     @Environment(AppModel.self) private var model
     @State private var phase: Phase<[DeviceDTO]> = .loading
+    @State private var refreshError: String?
     @State private var query = ""
     @State private var filter = "all"
 
@@ -251,6 +246,7 @@ struct DevicesView: View {
                     case .failed(let m): ErrorCard(message: m) { Task { await load() } }.listRowBackground(Color.clear)
                     case .ready(let devices, let cachedAt):
                         if cachedAt != nil { OfflineBanner(cachedAt: cachedAt).listRowBackground(Color.clear) }
+                        if refreshError != nil { RefreshProblem(message: refreshError) { Task { await load() } }.listRowBackground(Color.clear) }
                         if devices.contains(where: { $0.source == "simulated" }) { Pill(text: "Simulated development data", tone: .warn).listRowBackground(Color.clear) }
                         Picker("Filter", selection: $filter) {
                             Text("All").tag("all"); Text("Online").tag("online"); Text("Offline").tag("offline"); Text("Unnamed").tag("unnamed")
@@ -284,7 +280,7 @@ struct DevicesView: View {
             }
         }
         .navigationTitle("Devices")
-        .task(id: household.id) { await load() }
+        .keepFresh(household.id) { await load() }
     }
 
     static func connection(_ d: DeviceDTO) -> String {
@@ -299,8 +295,9 @@ struct DevicesView: View {
         do {
             let l = try await model.service.devices(household.id)
             phase = .ready(l.data, cachedAt: l.cachedAt)
+            refreshError = nil
         } catch {
-            phase = .failed(error.localizedDescription)
+            (phase, refreshError) = phase.afterFailure(error)
         }
     }
 }
@@ -375,7 +372,7 @@ struct DeviceDetailView: View {
             name = d.device.label ?? ""
             phase = .ready(d, cachedAt: nil)
         } catch {
-            phase = .failed(error.localizedDescription)
+            (phase, self.error) = phase.afterFailure(error)
         }
     }
 
@@ -402,6 +399,7 @@ struct DiagnosticsView: View {
     @State private var report: TroubleshootResponse?
     @State private var gateways: [GatewayDTO] = []
     @State private var commands: [CommandDTO] = []
+    @State private var commandsFailed = false
     @State private var loadError: String?
     @State private var gatewayId: String?
     @State private var checks: Set<String> = ["gateway", "dns", "internet", "latency"]
@@ -417,6 +415,7 @@ struct DiagnosticsView: View {
                 } else if let loadError, report == nil {
                     ErrorCard(message: loadError) { Task { await load() } }
                 } else if let r = report {
+                    RefreshProblem(message: loadError) { Task { await load() } }
                     GlassCard {
                         Eyebrow("What we can see")
                         Text(r.report.summary).font(.headline)
@@ -434,7 +433,7 @@ struct DiagnosticsView: View {
                     }
                     if household.can("diagnostics.run") { runCard }
                     Eyebrow("Recent diagnostics and commands")
-                    if commands.isEmpty { Text("Nothing has been run yet.").font(.subheadline).foregroundStyle(.secondary) }
+                    if commandsFailed { FieldError("Couldn't load the latest results.") } else if commands.isEmpty { Text("Nothing has been run yet.").font(.subheadline).foregroundStyle(.secondary) }
                     ForEach(commands) { CommandCard(command: $0) }
                 } else {
                     LoadingView()
@@ -446,10 +445,17 @@ struct DiagnosticsView: View {
         .refreshable { await load() }
         .task(id: household.id) {
             await load()
+            // Every 3 s while a command is in flight, so its result appears by itself; otherwise every minute.
+            var idle = 0
             while !Task.isCancelled {
-                let busy = commands.contains { $0.inFlight }
-                try? await Task.sleep(for: .seconds(busy ? 3 : 30))
-                if busy, let list = try? await model.service.commands(household.id) { commands = list }
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { break }
+                if commands.contains(where: { $0.inFlight }) {
+                    await loadCommands()
+                } else {
+                    idle += 1
+                    if idle >= 20 { idle = 0; await load() }
+                }
             }
         }
     }
@@ -484,10 +490,19 @@ struct DiagnosticsView: View {
         do {
             report = try await model.service.troubleshoot(household.id)
             gateways = try await model.service.gateways(household.id).filter { $0.status != "revoked" }
-            commands = (try? await model.service.commands(household.id)) ?? []
+            await loadCommands()
             loadError = nil
         } catch {
-            loadError = error.localizedDescription
+            if !Task.isCancelled { loadError = error.localizedDescription }
+        }
+    }
+
+    private func loadCommands() async {
+        do {
+            commands = try await model.service.commands(household.id)
+            commandsFailed = false
+        } catch {
+            if !Task.isCancelled { commandsFailed = true }
         }
     }
 
@@ -499,7 +514,7 @@ struct DiagnosticsView: View {
             defer { running = false }
             do {
                 _ = try await model.service.runDiagnostics(household.id, gateway: g, checks: Format.checkLabels.map(\.0).filter { checks.contains($0) }, dnsName: dnsName)
-                commands = try await model.service.commands(household.id)
+                await loadCommands()
             } catch {
                 runError = error.localizedDescription
             }
@@ -545,6 +560,7 @@ struct AlertsView: View {
     let household: HouseholdDTO
     @Environment(AppModel.self) private var model
     @State private var phase: Phase<NotificationList> = .loading
+    @State private var refreshError: String?
     @State private var actionError: String?
 
     var body: some View {
@@ -556,6 +572,7 @@ struct AlertsView: View {
                 case .failed(let m): ErrorCard(message: m) { Task { await load() } }
                 case .ready(let list, let cachedAt):
                     OfflineBanner(cachedAt: cachedAt)
+                    RefreshProblem(message: refreshError) { Task { await load() } }
                     if list.items.isEmpty { EmptyCard(title: "No alerts", message: "You'll see alerts here when a gateway goes offline, a new device joins or the connection degrades.") }
                     ForEach(list.items) { n in
                         GlassCard {
@@ -582,11 +599,14 @@ struct AlertsView: View {
         .navigationTitle("Alerts")
         .toolbar {
             if unreadHere > 0 {
-                ToolbarItem(placement: .topBarTrailing) { Button("Mark all read") { act { try await model.service.markAllRead() } } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Mark all read") { act { try await model.service.markAllRead(household.id) } } }
             }
         }
         .refreshable { await load() }
-        .task(id: household.id) { await load() }
+        .keepFresh(household.id) {
+            await load()
+            await model.refreshUnread()
+        }
     }
 
     private var unreadHere: Int {
@@ -598,8 +618,9 @@ struct AlertsView: View {
         do {
             let l = try await model.service.notifications(household.id)
             phase = .ready(l.data, cachedAt: l.cachedAt)
+            refreshError = nil
         } catch {
-            phase = .failed(error.localizedDescription)
+            (phase, refreshError) = phase.afterFailure(error)
         }
     }
 

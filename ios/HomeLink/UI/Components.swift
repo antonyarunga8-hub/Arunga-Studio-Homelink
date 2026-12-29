@@ -105,6 +105,34 @@ struct OfflineBanner: View {
     }
 }
 
+/// Shown above data that stayed on screen although refreshing it failed.
+struct RefreshProblem: View {
+    let message: String?
+    let retry: () -> Void
+    var body: some View {
+        if let message {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Couldn't refresh, so this may be out of date. \(message)")
+                Button("Try again", action: retry)
+            }
+            .font(.footnote).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Brand.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+}
+
+extension View {
+    /// Loads now and then every minute while the screen is shown.
+    func keepFresh(_ id: String, _ load: @escaping @MainActor () async -> Void) -> some View {
+        task(id: id) {
+            while !Task.isCancelled {
+                await load()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
+    }
+}
+
 struct DevDataBanner: View {
     var body: some View {
         Text("Development gateway connected. Device inventory from it is simulated. Internet, latency and DNS results are real measurements from the machine running the development agent, not from a router.")
@@ -147,4 +175,13 @@ enum Phase<T> {
     case loading
     case failed(String)
     case ready(T, cachedAt: Date?)
+
+    /// What to show after a failed load: data on screen stays, with a message
+    /// saying it was not refreshed, unless access to it was lost.
+    func afterFailure(_ error: Error) -> (Phase<T>, String?) {
+        if Task.isCancelled { return (self, nil) } // the person left the screen
+        let status = (error as? APIError)?.status
+        if case .ready = self, status != 403, status != 404 { return (self, error.localizedDescription) }
+        return (.failed(error.localizedDescription), nil)
+    }
 }
