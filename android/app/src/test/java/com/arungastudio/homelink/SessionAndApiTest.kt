@@ -155,6 +155,50 @@ class SessionAndApiTest {
     }
 
     @Test
+    fun refreshingNeverRunsOnTheCallersThread() = kotlinx.coroutines.runBlocking {
+        // On a phone the caller is the main thread, where a network call crashes the app.
+        store.put(SessionManager.REFRESH_KEY, "R".repeat(40))
+        server.enqueue(MockResponse().setBody(auth("A", "N".repeat(40))))
+        var usedThread: Thread? = null
+        val client = OkHttpClient.Builder().addInterceptor { chain -> usedThread = Thread.currentThread(); chain.proceed(chain.request()) }.build()
+        SessionManager(store, client, server.url("/").toString(), HomeLinkJson).restore()
+        assertTrue(usedThread != null && usedThread !== Thread.currentThread())
+        assertEquals("N".repeat(40), store.get(SessionManager.REFRESH_KEY))
+    }
+
+    @Test
+    fun aWifiSignInPageIsNotTakenForAnAnswer() = runTest {
+        session.onAuthenticated(decodeAuth("A", "KEEP".repeat(10)))
+        server.enqueue(MockResponse().setBody("<html>Welcome to the hotel</html>"))
+        val next = restarted()
+        next.restore()
+        assertTrue(next.state.value is SessionState.SignedIn)
+        assertEquals("KEEP".repeat(10), store.get(SessionManager.REFRESH_KEY))
+    }
+
+    @Test
+    fun signingOutDuringARefreshStaysSignedOut() = runTest {
+        session.onAuthenticated(decodeAuth("STALE", "R".repeat(40)))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                session.clear()
+                return MockResponse().setBody(auth("NEW", "N".repeat(40)))
+            }
+        }
+        session.refresh("STALE")
+        assertEquals(SessionState.SignedOut(), session.state.value)
+        assertNull(store.get(SessionManager.REFRESH_KEY))
+        assertNull(session.accessToken)
+    }
+
+    @Test
+    fun markingAllReadNamesTheHousehold() = runTest {
+        server.enqueue(MockResponse().setBody("""{"updated":1}"""))
+        runCatching { Repository(api, session, FakeCache()).markAllRead("h1") }
+        assertEquals("""{"householdId":"h1"}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
     fun clearingADeviceNameSendsAnExplicitNull() = runTest {
         repeat(2) { server.enqueue(MockResponse().setResponseCode(500)) }
         val repo = Repository(api, session, FakeCache())

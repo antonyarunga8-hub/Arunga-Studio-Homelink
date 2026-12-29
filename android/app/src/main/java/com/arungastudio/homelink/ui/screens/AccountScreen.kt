@@ -8,12 +8,14 @@ import androidx.biometric.BiometricManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -33,6 +35,9 @@ import com.arungastudio.homelink.work.AlertSyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** Weak biometrics are enough here (no key depends on them) and, unlike strong ones, combine with the screen lock on every Android version. */
+const val LOCK_AUTHENTICATORS = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
 
 @HiltViewModel
 class AccountViewModel @Inject constructor(private val repo: Repository, val prefs: Prefs) : ViewModel() {
@@ -72,9 +77,8 @@ class AccountViewModel @Inject constructor(private val repo: Repository, val pre
     }
     fun revoke(id: String) = act { repo.revokeSession(id); loadSessions() }
     fun signOutEverywhere(after: () -> Unit) = act { repo.signOutEverywhere(); after() }
-    fun export(out: java.io.OutputStream?) = act {
-        if (out == null) throw ApiException("io", "Could not open the file to save to.", 0)
-        out.use { repo.exportAccount(it) }
+    fun export(open: () -> java.io.OutputStream?) = act {
+        repo.exportAccount(open)
         notice = "Your data was saved as JSON."
     }
     fun delete(password: String, after: () -> Unit) = act { repo.deleteAccount(password); after() }
@@ -91,7 +95,7 @@ fun AccountScreen(user: UserDto, theme: String, onTheme: (String) -> Unit, onSig
     var biometric by remember { mutableStateOf(vm.prefs.biometricLock) }
     var alerts by remember { mutableStateOf(vm.prefs.backgroundAlerts) }
     val biometricAvailable = remember {
-        BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
+        BiometricManager.from(context).canAuthenticate(LOCK_AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
     }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         alerts = granted
@@ -99,7 +103,7 @@ fun AccountScreen(user: UserDto, theme: String, onTheme: (String) -> Unit, onSig
         AlertSyncWorker.schedule(context, granted)
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) vm.export(context.contentResolver.openOutputStream(uri))
+        if (uri != null) vm.export { context.contentResolver.openOutputStream(uri) }
     }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
@@ -136,8 +140,9 @@ fun AccountScreen(user: UserDto, theme: String, onTheme: (String) -> Unit, onSig
                 Eyebrow("This device")
                 SettingSwitch(
                     "Lock with fingerprint, face or screen lock",
-                    if (biometricAvailable) "Asked when you open Home Link." else "Set up a screen lock on this phone to use this.",
-                    checked = biometric, enabled = biometricAvailable,
+                    if (biometricAvailable) "Asked when you open Home Link, or come back after a minute. Also hides the app in the recent apps list." else "Set up a screen lock on this phone to use this.",
+                    // Always possible to turn off, even if the phone's screen lock was removed since.
+                    checked = biometric, enabled = biometricAvailable || biometric,
                 ) { on -> biometric = on; vm.prefs.biometricLock = on }
                 SettingSwitch(
                     "Background alerts",
@@ -228,12 +233,15 @@ fun AccountScreen(user: UserDto, theme: String, onTheme: (String) -> Unit, onSig
 
 @Composable
 private fun SettingSwitch(title: String, body: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium)
             Muted(body)
         }
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

@@ -23,6 +23,7 @@ import androidx.work.WorkerParameters
 import com.arungastudio.homelink.MainActivity
 import com.arungastudio.homelink.R
 import com.arungastudio.homelink.data.api.ApiException
+import com.arungastudio.homelink.data.api.NotificationDto
 import com.arungastudio.homelink.data.auth.SessionManager
 import com.arungastudio.homelink.data.repo.Prefs
 import com.arungastudio.homelink.data.repo.Repository
@@ -54,10 +55,15 @@ class AlertSyncWorker @AssistedInject constructor(
             return if (e.code == "offline") Result.retry() else Result.success()
         }
         val since = prefs.lastAlertedAt
-        val fresh = list.items.filter { since == null || it.createdAt > since }.sortedBy { it.createdAt }
+        val fresh = newAlerts(list.items, since)
+        if (since == null) {
+            // First run: only remember where we are; don't flood old alerts. "" sorts before every
+            // date, so the first alert after an empty start is still shown.
+            prefs.lastAlertedAt = list.items.maxOfOrNull { it.createdAt } ?: ""
+            return Result.success()
+        }
         if (fresh.isEmpty()) return Result.success()
-        // On the first run only remember where we are; don't flood old alerts.
-        if (since != null && canNotify(applicationContext)) {
+        if (canNotify(applicationContext)) {
             ensureChannel(applicationContext)
             fresh.takeLast(5).forEach { n ->
                 val intent = Intent(applicationContext, MainActivity::class.java).apply {
@@ -87,6 +93,10 @@ class AlertSyncWorker @AssistedInject constructor(
     }
 
     companion object {
+        /** Alerts newer than the last one shown, oldest first; none on the first run. */
+        fun newAlerts(items: List<NotificationDto>, since: String?): List<NotificationDto> =
+            if (since == null) emptyList() else items.filter { it.createdAt > since }.sortedBy { it.createdAt }
+
         const val CHANNEL_ID = "network_alerts"
         private const val WORK_NAME = "homelink-alert-sync"
 

@@ -16,6 +16,7 @@ import com.arungastudio.homelink.data.api.HouseholdDto
 import com.arungastudio.homelink.data.api.NotificationList
 import com.arungastudio.homelink.data.repo.Repository
 import com.arungastudio.homelink.ui.UiState
+import com.arungastudio.homelink.ui.afterFailure
 import com.arungastudio.homelink.ui.components.*
 import com.arungastudio.homelink.ui.relativeTime
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -32,11 +33,12 @@ class AlertsViewModel @Inject constructor(private val repo: Repository) : ViewMo
             val l = repo.notifications(h)
             UiState.Ready(l.data, l.cachedAt)
         } catch (e: ApiException) {
-            UiState.Error(e.message, e.code)
+            state.afterFailure(e)
         }
     }
 
     fun markRead(h: String, id: String, after: () -> Unit) = viewModelScope.launch {
+        actionError = null
         try {
             repo.markRead(id)
             load(h).join()
@@ -47,8 +49,9 @@ class AlertsViewModel @Inject constructor(private val repo: Repository) : ViewMo
     }
 
     fun markAll(h: String, after: () -> Unit) = viewModelScope.launch {
+        actionError = null
         try {
-            repo.markAllRead()
+            repo.markAllRead(h)
             load(h).join()
             after()
         } catch (e: ApiException) {
@@ -59,7 +62,10 @@ class AlertsViewModel @Inject constructor(private val repo: Repository) : ViewMo
 
 @Composable
 fun AlertsScreen(household: HouseholdDto, onChanged: () -> Unit, vm: AlertsViewModel = hiltViewModel()) {
-    LaunchedEffect(household.id) { vm.load(household.id) }
+    RefreshWhileVisible(household.id) {
+        vm.load(household.id).join()
+        onChanged()
+    }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -74,6 +80,7 @@ fun AlertsScreen(household: HouseholdDto, onChanged: () -> Unit, vm: AlertsViewM
             is UiState.Error -> item { ErrorState(s.message) { vm.load(household.id) } }
             is UiState.Ready -> {
                 item { OfflineBanner(s.cachedAt) }
+                item { RefreshProblem(s.refreshError) { vm.load(household.id) } }
                 if (s.data.items.isEmpty()) item { EmptyState("No alerts", "You'll see alerts here when a gateway goes offline, a new device joins or the connection degrades.") }
                 items(s.data.items, key = { it.id }) { n ->
                     GlassCard {

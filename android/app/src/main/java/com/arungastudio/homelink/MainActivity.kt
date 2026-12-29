@@ -1,12 +1,13 @@
 package com.arungastudio.homelink
 
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
-import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -29,6 +30,7 @@ import com.arungastudio.homelink.ui.components.LoadingState
 import com.arungastudio.homelink.ui.components.Muted
 import com.arungastudio.homelink.ui.nav.AppShell
 import com.arungastudio.homelink.ui.screens.AuthScreen
+import com.arungastudio.homelink.ui.screens.LOCK_AUTHENTICATORS
 import com.arungastudio.homelink.ui.screens.OnboardingScreen
 import com.arungastudio.homelink.ui.theme.HomeLinkTheme
 import com.arungastudio.homelink.ui.theme.LocalTokens
@@ -42,24 +44,40 @@ class MainActivity : FragmentActivity() {
 
     /** Household and section from a homelink://h/<id>/<section> link. */
     private var deepLink by mutableStateOf<Pair<String, String?>?>(null)
-    private var unlocked by mutableStateOf(false)
+    private var prompting = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         splash.setKeepOnScreenCondition { app.sessionState.value is SessionState.Loading }
         enableEdgeToEdge()
-        readDeepLink(intent)
-        unlocked = !prefs.biometricLock
+        if (savedInstanceState == null) readDeepLink(intent)
         setContent {
             val theme by app.theme.collectAsStateWithLifecycle()
             HomeLinkTheme(theme) {
                 Box(Modifier.fillMaxSize().background(LocalTokens.current.background)) {
-                    if (!unlocked) LockScreen(::promptUnlock) else Root(theme)
+                    if (!app.unlocked) LockScreen(::promptUnlock) else Root(theme)
                 }
             }
         }
-        if (!unlocked) promptUnlock()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.onReturn(SystemClock.elapsedRealtime())
+        if (!app.unlocked) promptUnlock()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Keeps household data out of the recent apps preview while the lock is on.
+        if (prefs.biometricLock) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) app.onLeave(SystemClock.elapsedRealtime())
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -76,15 +94,28 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun promptUnlock() {
+        if (prompting) return
+        if (!getSystemService(KeyguardManager::class.java).isDeviceSecure) {
+            // The phone's screen lock was removed (which needed that lock), so nobody could ever unlock.
+            prefs.biometricLock = false
+            app.unlocked = true
+            return
+        }
+        prompting = true
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                unlocked = true
+                prompting = false
+                app.unlocked = true
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                prompting = false
             }
         })
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock Home Link")
-                .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+                .setAllowedAuthenticators(LOCK_AUTHENTICATORS)
                 .build(),
         )
     }
@@ -100,7 +131,13 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(deepLink, households) {
             val link = deepLink ?: return@LaunchedEffect
             val list = (households as? UiState.Ready)?.data ?: return@LaunchedEffect
-            if (list.any { it.id == link.first }) app.select(link.first)
+            if (list.none { it.id == link.first }) {
+                deepLink = null
+                return@LaunchedEffect
+            }
+            creating = false
+            if (selected != link.first) app.select(link.first)
+            if (link.second == null) deepLink = null
         }
 
         when (val s = session) {
@@ -115,8 +152,9 @@ class MainActivity : FragmentActivity() {
                         OnboardingScreen(
                             onCreated = { id -> creating = false; app.select(id); app.loadHouseholds() },
                             onSignOut = { app.signOut() },
+                            onCancel = if (current != null) ({ creating = false }) else null,
                         )
-                    } else {
+                    } else key(current.id) { // A fresh start per household, so no screen keeps another one's data.
                         AppShell(
                             user = s.user,
                             households = h.data,
@@ -124,6 +162,7 @@ class MainActivity : FragmentActivity() {
                             unread = unread,
                             theme = theme,
                             startSection = deepLink?.takeIf { it.first == current.id }?.second,
+                            onSectionOpened = { deepLink = null },
                             onSelectHousehold = app::select,
                             onRefreshUnread = { app.refreshUnread() },
                             onTheme = app::setTheme,

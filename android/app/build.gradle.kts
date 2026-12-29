@@ -9,6 +9,10 @@ plugins {
 
 val releaseApiBaseUrl: String = (project.findProperty("homelinkApiBaseUrl") as String?) ?: "https://api.homelink.invalid/"
 require(releaseApiBaseUrl.startsWith("https://")) { "homelinkApiBaseUrl must use HTTPS" }
+// Where invitation links point. Only needed when the web app is not served from the API's address.
+val releaseWebBaseUrl: String = (project.findProperty("homelinkWebBaseUrl") as String?) ?: releaseApiBaseUrl
+require(releaseWebBaseUrl.startsWith("https://")) { "homelinkWebBaseUrl must use HTTPS" }
+val customServer = project.hasProperty("homelinkApiBaseUrl")
 
 android {
     namespace = "com.arungastudio.homelink"
@@ -31,15 +35,16 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             // 10.0.2.2 is the Android emulator's alias for the host's localhost.
-            buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:4000/\"")
-            buildConfigField("String", "WEB_BASE_URL", "\"http://10.0.2.2:5173/\"")
+            // Pass homelinkApiBaseUrl to use a real server, for example on a phone.
+            buildConfigField("String", "API_BASE_URL", if (customServer) "\"$releaseApiBaseUrl\"" else "\"http://10.0.2.2:4000/\"")
+            buildConfigField("String", "WEB_BASE_URL", if (customServer) "\"$releaseWebBaseUrl\"" else "\"http://10.0.2.2:5173/\"")
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("String", "API_BASE_URL", "\"$releaseApiBaseUrl\"")
-            buildConfigField("String", "WEB_BASE_URL", "\"$releaseApiBaseUrl\"")
+            buildConfigField("String", "WEB_BASE_URL", "\"$releaseWebBaseUrl\"")
             // No signing config is committed. See docs/MOBILE_RELEASE_GUIDE.md.
         }
     }

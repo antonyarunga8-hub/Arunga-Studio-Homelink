@@ -250,6 +250,9 @@ data class NotificationDto(
 data class NotificationList(val items: List<NotificationDto>, val unread: Int = 0, val nextBefore: String? = null)
 
 @Serializable
+data class ReadAllRequest(val householdId: String)
+
+@Serializable
 data class MemberDto(
     val userId: String,
     val displayName: String,

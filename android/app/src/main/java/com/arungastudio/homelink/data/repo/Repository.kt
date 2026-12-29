@@ -4,6 +4,9 @@ import com.arungastudio.homelink.data.api.*
 import com.arungastudio.homelink.data.auth.SessionManager
 import com.arungastudio.homelink.data.db.CacheDao
 import com.arungastudio.homelink.data.db.CachedResponse
+import com.arungastudio.homelink.data.auth.SessionState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import java.io.OutputStream
 import java.util.UUID
@@ -30,7 +33,10 @@ class Repository @Inject constructor(
     private suspend fun <T> cached(key: String, serializer: KSerializer<T>, block: suspend () -> T): Loaded<T> {
         return try {
             val fresh = call(block)
-            cache.put(CachedResponse(key, HomeLinkJson.encodeToString(serializer, fresh), System.currentTimeMillis()))
+            // Signed out while this was loading: leave nothing behind for the next person.
+            if (session.state.value !is SessionState.SignedOut) {
+                cache.put(CachedResponse(key, HomeLinkJson.encodeToString(serializer, fresh), System.currentTimeMillis()))
+            }
             Loaded(fresh)
         } catch (e: ApiException) {
             if (e.code != "offline") throw e
@@ -51,6 +57,9 @@ class Repository @Inject constructor(
         if (token != null) runCatching { api.logout(RefreshRequest(token)) }
     }
 
+    /** Forgets saved data after a session ended without the user signing out. */
+    suspend fun clearCache() = cache.clear()
+
     suspend fun signOutEverywhere() {
         call { api.revokeAllSessions().requireSuccess() }
         session.clear()
@@ -64,8 +73,14 @@ class Repository @Inject constructor(
     suspend fun sessions() = call { api.sessions() }.items
     suspend fun revokeSession(id: String) = call { api.revokeSession(id).requireSuccess() }
 
-    suspend fun exportAccount(out: OutputStream) = call {
-        api.exportAccount().use { body -> body.byteStream().use { it.copyTo(out) } }
+    /** Opens the destination and copies on a background thread; both can be slow. */
+    suspend fun exportAccount(open: () -> OutputStream?) = call {
+        withContext(Dispatchers.IO) {
+            api.exportAccount().use { body ->
+                val out = runCatching(open).getOrNull() ?: throw ApiException("io", "Could not open the file to save to.", 0)
+                out.use { body.byteStream().use { input -> input.copyTo(it) } }
+            }
+        }
     }
 
     suspend fun deleteAccount(password: String) {
@@ -109,7 +124,7 @@ class Repository @Inject constructor(
 
     /* ---------- Notifications ---------- */
     suspend fun notifications(h: String?) = cached("notifications:${h ?: "all"}", NotificationList.serializer()) { api.notifications(householdId = h) }
-    suspend fun unreadNotifications() = call { api.notifications(unread = "true", limit = 20) }
+    suspend fun unreadNotifications(h: String? = null) = call { api.notifications(householdId = h, unread = "true", limit = 20) }
     suspend fun markRead(id: String) = call { api.markRead(id) }
-    suspend fun markAllRead() = call { api.markAllRead().requireSuccess() }
+    suspend fun markAllRead(h: String) = call { api.markAllRead(ReadAllRequest(h)).requireSuccess() }
 }

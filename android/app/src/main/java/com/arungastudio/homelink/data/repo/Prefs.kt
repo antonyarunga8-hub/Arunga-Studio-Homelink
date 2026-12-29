@@ -20,7 +20,8 @@ class Prefs @Inject constructor(@ApplicationContext context: Context) {
 
     var backgroundAlerts: Boolean
         get() = p.getBoolean("background_alerts", false)
-        set(v) = p.edit().putBoolean("background_alerts", v).apply()
+        // Turning alerts on again starts fresh instead of repeating what was missed.
+        set(v) = p.edit().putBoolean("background_alerts", v).remove("last_alerted_at").apply()
 
     /** createdAt of the newest notification already shown as a system alert. */
     var lastAlertedAt: String?

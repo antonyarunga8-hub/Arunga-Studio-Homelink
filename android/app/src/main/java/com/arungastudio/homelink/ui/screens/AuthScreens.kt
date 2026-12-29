@@ -1,5 +1,6 @@
 package com.arungastudio.homelink.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -177,13 +178,14 @@ class OnboardingViewModel @Inject constructor(private val repo: Repository) : Vi
     }
 }
 
-/** Shown when the signed-in user has no household yet. */
+/** Shown when the signed-in user has no household yet, or adds another one ([onCancel] is then set). */
 @Composable
-fun OnboardingScreen(onCreated: (String) -> Unit, onSignOut: () -> Unit, vm: OnboardingViewModel = hiltViewModel()) {
+fun OnboardingScreen(onCreated: (String) -> Unit, onSignOut: () -> Unit, onCancel: (() -> Unit)? = null, vm: OnboardingViewModel = hiltViewModel()) {
+    BackHandler(enabled = onCancel != null) { onCancel?.invoke() }
     var name by rememberSaveable { mutableStateOf("") }
     var invite by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).imePadding(), verticalArrangement = Arrangement.Center) {
-        ScreenTitle("Set up your household", "Welcome")
+        if (onCancel == null) ScreenTitle("Set up your household", "Welcome") else ScreenTitle("Add a household")
         GlassCard {
             Muted("A household holds your gateways, devices and the people who can see them. You will be its owner.")
             Spacer(Modifier.height(12.dp))
@@ -203,7 +205,8 @@ fun OnboardingScreen(onCreated: (String) -> Unit, onSignOut: () -> Unit, vm: Onb
         }
         InlineError(vm.error)
         Spacer(Modifier.height(16.dp))
-        TextButton(onClick = onSignOut) { Text("Sign out") }
+        if (onCancel != null) TextButton(onClick = onCancel) { Text("Cancel") }
+        else TextButton(onClick = onSignOut) { Text("Sign out") }
     }
 }
 

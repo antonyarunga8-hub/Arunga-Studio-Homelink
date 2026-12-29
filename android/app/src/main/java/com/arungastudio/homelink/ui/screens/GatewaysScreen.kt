@@ -37,7 +37,7 @@ class GatewaysViewModel @Inject constructor(private val repo: Repository) : View
         state = try {
             UiState.Ready(repo.gateways(h))
         } catch (e: ApiException) {
-            UiState.Error(e.message, e.code)
+            state.afterFailure(e)
         }
     }
 
@@ -60,9 +60,10 @@ class GatewaysViewModel @Inject constructor(private val repo: Repository) : View
         load(h).join()
         done()
     }
-    fun command(h: String, g: String, type: String) = act {
-        repo.runCommand(h, g, type)
-        notice = "Sent. The gateway picks it up on its next check-in (within about a minute)."
+    fun command(h: String, g: GatewayDto, type: String) = act {
+        repo.runCommand(h, g.id, type)
+        notice = if (g.status == "online") "Sent. The gateway picks it up on its next check-in (within about a minute)."
+        else "Saved. The gateway is ${g.status}; if it does not reconnect within 10 minutes the request expires."
     }
     fun dismissEnrollment() { enrollment = null }
 }
@@ -73,7 +74,7 @@ fun GatewaysScreen(household: HouseholdDto, vm: GatewaysViewModel = hiltViewMode
         Column(Modifier.padding(16.dp)) { PermissionDenied("gateway details") }
         return
     }
-    LaunchedEffect(household.id) { vm.load(household.id) }
+    RefreshWhileVisible(household.id) { vm.load(household.id).join() }
     var removing by remember { mutableStateOf<GatewayDto?>(null) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
         item { ScreenTitle("Gateways", household.name) }
@@ -84,6 +85,7 @@ fun GatewaysScreen(household: HouseholdDto, vm: GatewaysViewModel = hiltViewMode
             UiState.Loading -> item { LoadingState() }
             is UiState.Error -> item { ErrorState(s.message) { vm.load(household.id) } }
             is UiState.Ready -> {
+                item { RefreshProblem(s.refreshError) { vm.load(household.id) } }
                 val active = s.data.filter { it.status != "revoked" }
                 if (active.isEmpty()) item { EmptyState("No gateways", "Pair a gateway to start monitoring this household's network.") }
                 items(active, key = { it.id }) { g ->
@@ -92,7 +94,7 @@ fun GatewaysScreen(household: HouseholdDto, vm: GatewaysViewModel = hiltViewMode
                         canCommand = household.can("commands.run"),
                         canRemove = household.can("gateways.remove"),
                         busy = vm.busy,
-                        onCommand = { type -> vm.command(household.id, g.id, type) },
+                        onCommand = { type -> vm.command(household.id, g, type) },
                         onRemove = { removing = g },
                     )
                 }

@@ -30,12 +30,12 @@ class DevicesViewModel @Inject constructor(private val repo: Repository) : ViewM
     var state by mutableStateOf<UiState<List<DeviceDto>>>(UiState.Loading); private set
 
     fun load(h: String) = viewModelScope.launch {
-        if (state !is UiState.Ready) state = UiState.Loading
+        if (state is UiState.Error) state = UiState.Loading
         state = try {
             val l = repo.devices(h)
             UiState.Ready(l.data.items, l.cachedAt)
         } catch (e: ApiException) {
-            UiState.Error(e.message, e.code)
+            state.afterFailure(e)
         }
     }
 }
@@ -62,7 +62,7 @@ fun DevicesScreen(household: HouseholdDto, onOpen: (String) -> Unit, vm: Devices
         Column(Modifier.padding(16.dp)) { PermissionDenied("the device list") }
         return
     }
-    LaunchedEffect(household.id) { vm.load(household.id) }
+    RefreshWhileVisible(household.id) { vm.load(household.id).join() }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("all") }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
@@ -72,6 +72,7 @@ fun DevicesScreen(household: HouseholdDto, onOpen: (String) -> Unit, vm: Devices
             is UiState.Error -> item { ErrorState(s.message) { vm.load(household.id) } }
             is UiState.Ready -> {
                 item { OfflineBanner(s.cachedAt) }
+                item { RefreshProblem(s.refreshError) { vm.load(household.id) } }
                 if (s.data.any { it.source == "simulated" }) item { Pill("Simulated development data", Tone.Warn) }
                 item {
                     OutlinedTextField(query, { query = it }, label = { Text("Search name or IP") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -132,7 +133,7 @@ class DeviceDetailViewModel @Inject constructor(private val repo: Repository) : 
         state = try {
             UiState.Ready(repo.device(h, d))
         } catch (e: ApiException) {
-            UiState.Error(e.message, e.code)
+            state.afterFailure(e)
         }
     }
 

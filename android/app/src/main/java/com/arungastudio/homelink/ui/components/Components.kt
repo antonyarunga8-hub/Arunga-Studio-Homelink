@@ -7,10 +7,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +23,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -27,9 +31,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.arungastudio.homelink.ui.HEALTH_LABELS
 import com.arungastudio.homelink.ui.relativeMillis
 import com.arungastudio.homelink.ui.theme.LocalTokens
+import kotlinx.coroutines.delay
 
 private val CardShape = RoundedCornerShape(24.dp)
 
@@ -187,6 +195,54 @@ fun EmptyState(title: String, body: String, action: (@Composable () -> Unit)? = 
 @Composable
 fun PermissionDenied(what: String) {
     EmptyState("Not available for your role", "Your role in this household does not include $what. Ask the household owner if you need access.")
+}
+
+/** Runs [block] now, every [everyMs] while the app is in view, and again on coming back to it. */
+@Composable
+fun RefreshWhileVisible(key: Any, everyMs: Long = 60_000, block: suspend () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(key, owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                block()
+                delay(everyMs)
+            }
+        }
+    }
+}
+
+/** Shown above data that stayed on screen although refreshing it failed. */
+@Composable
+fun RefreshProblem(message: String?, onRetry: () -> Unit) {
+    if (message == null) return
+    val t = LocalTokens.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(t.warn.copy(alpha = 0.12f))
+            .border(1.dp, t.warn.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .padding(12.dp),
+    ) {
+        Text("Couldn't refresh, so this may be out of date. $message", style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = onRetry, contentPadding = PaddingValues(0.dp)) { Text("Try again") }
+    }
+}
+
+/** A checkbox or radio button with its label: one target for touch and for screen readers. */
+@Composable
+fun ChoiceRow(label: String, selected: Boolean, role: Role, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).then(
+            if (role == Role.Checkbox) Modifier.toggleable(selected, role = role, onValueChange = { onClick() })
+            else Modifier.selectable(selected, role = role, onClick = onClick),
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (role == Role.Checkbox) Checkbox(checked = selected, onCheckedChange = null) else RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(12.dp))
+        Text(label)
+    }
 }
 
 /** Shown whenever a screen is displaying saved data instead of fresh data. */

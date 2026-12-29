@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -22,7 +23,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import javax.inject.Inject
 
-data class DiagnosticsData(val report: TroubleshootResponse, val gateways: List<GatewayDto>, val commands: List<CommandDto>)
+data class DiagnosticsData(val report: TroubleshootResponse, val gateways: List<GatewayDto>, val commands: List<CommandDto>, val commandsFailed: Boolean = false)
 
 @HiltViewModel
 class DiagnosticsViewModel @Inject constructor(private val repo: Repository) : ViewModel() {
@@ -34,23 +35,42 @@ class DiagnosticsViewModel @Inject constructor(private val repo: Repository) : V
         try {
             val report = repo.troubleshoot(h)
             val gateways = repo.gateways(h).filter { it.status != "revoked" }
-            val commands = runCatching { repo.commands(h) }.getOrDefault(emptyList())
-            state = UiState.Ready(DiagnosticsData(report, gateways, commands))
+            val commands = try {
+                repo.commands(h)
+            } catch (_: ApiException) {
+                null
+            }
+            val before = (state as? UiState.Ready)?.data?.commands.orEmpty()
+            state = UiState.Ready(DiagnosticsData(report, gateways, commands ?: before, commandsFailed = commands == null))
         } catch (e: ApiException) {
-            if (state !is UiState.Ready) state = UiState.Error(e.message, e.code)
+            state = state.afterFailure(e)
         }
     }
 
-    /** Polls while a command is in flight so the result appears without a manual refresh. */
-    suspend fun pollWhileBusy(h: String) {
+    /** Every 3 s while a command is in flight, so its result appears by itself; otherwise every minute. */
+    suspend fun keepFresh(h: String) {
+        load(h).join()
+        var idle = 0
         while (true) {
+            delay(3_000)
             val busy = (state as? UiState.Ready)?.data?.commands?.any { it.inFlight } == true
-            delay(if (busy) 3_000 else 30_000)
             if (busy) {
-                runCatching { repo.commands(h) }.onSuccess { list ->
-                    (state as? UiState.Ready)?.let { state = UiState.Ready(it.data.copy(commands = list)) }
-                }
+                refreshCommands(h)
+            } else if (++idle >= 20) {
+                idle = 0
+                load(h).join()
             }
+        }
+    }
+
+    private suspend fun refreshCommands(h: String) {
+        val list = try {
+            repo.commands(h)
+        } catch (_: ApiException) {
+            null
+        }
+        (state as? UiState.Ready)?.let { s ->
+            state = s.copy(data = s.data.copy(commands = list ?: s.data.commands, commandsFailed = list == null))
         }
     }
 
@@ -59,8 +79,7 @@ class DiagnosticsViewModel @Inject constructor(private val repo: Repository) : V
         runError = null
         try {
             repo.runDiagnostics(h, g, checks, dnsName)
-            val list = repo.commands(h)
-            (state as? UiState.Ready)?.let { state = UiState.Ready(it.data.copy(commands = list)) }
+            refreshCommands(h)
         } catch (e: ApiException) {
             runError = e.message
         } finally {
@@ -75,22 +94,21 @@ fun DiagnosticsScreen(household: HouseholdDto, vm: DiagnosticsViewModel = hiltVi
         Column(Modifier.padding(16.dp)) { PermissionDenied("network diagnostics") }
         return
     }
-    LaunchedEffect(household.id) {
-        vm.load(household.id)
-        vm.pollWhileBusy(household.id)
-    }
+    RefreshWhileVisible(household.id) { vm.keepFresh(household.id) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
         item { ScreenTitle("Diagnostics", household.name) }
         when (val s = vm.state) {
             UiState.Loading -> item { LoadingState() }
             is UiState.Error -> item { ErrorState(s.message) { vm.load(household.id) } }
             is UiState.Ready -> {
+                item { RefreshProblem(s.refreshError) { vm.load(household.id) } }
                 item { ReportCard(s.data.report) }
                 if (household.can("diagnostics.run")) {
                     item { RunCard(s.data.gateways, vm.running, vm.runError) { g, checks, dns -> vm.run(household.id, g, checks, dns) } }
                 }
                 item { Eyebrow("Recent diagnostics and commands") }
-                if (s.data.commands.isEmpty()) item { Muted("Nothing has been run yet.") }
+                if (s.data.commandsFailed) item { InlineError("Couldn't load the latest results.") }
+                else if (s.data.commands.isEmpty()) item { Muted("Nothing has been run yet.") }
                 items(s.data.commands, key = { it.id }) { CommandCard(it) }
             }
         }
@@ -124,7 +142,8 @@ private fun ReportCard(r: TroubleshootResponse) {
 @Composable
 private fun RunCard(gateways: List<GatewayDto>, running: Boolean, error: String?, onRun: (String, List<String>, String?) -> Unit) {
     val usable = gateways.filter { "diagnostics.connectivity" in it.capabilities && "commands.v1" in it.capabilities }
-    var gatewayId by remember(usable) { mutableStateOf(usable.firstOrNull()?.id) }
+    // Keyed by id: a refresh must not undo the choice.
+    var gatewayId by remember(usable.map { it.id }) { mutableStateOf(usable.firstOrNull()?.id) }
     var checks by remember { mutableStateOf(setOf("gateway", "dns", "internet", "latency")) }
     var dns by remember { mutableStateOf("") }
     GlassCard {
@@ -136,17 +155,11 @@ private fun RunCard(gateways: List<GatewayDto>, running: Boolean, error: String?
         }
         if (usable.size > 1) {
             usable.forEach { g ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = gatewayId == g.id, onClick = { gatewayId = g.id })
-                    Text(g.name)
-                }
+                ChoiceRow(g.name, gatewayId == g.id, Role.RadioButton) { gatewayId = g.id }
             }
         }
         CHECK_LABELS.forEach { (k, label) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = k in checks, onCheckedChange = { on -> checks = if (on) checks + k else checks - k })
-                Text(label)
-            }
+            ChoiceRow(label, k in checks, Role.Checkbox) { checks = if (k in checks) checks - k else checks + k }
         }
         OutlinedTextField(dns, { dns = it.take(253) }, label = { Text("Name to look up (optional)") }, placeholder = { Text("example.com") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         InlineError(error)

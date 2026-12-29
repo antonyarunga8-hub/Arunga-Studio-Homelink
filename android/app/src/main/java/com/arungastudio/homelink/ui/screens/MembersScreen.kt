@@ -43,7 +43,7 @@ class MembersViewModel @Inject constructor(private val repo: Repository) : ViewM
             val invitations = if (canInvite) repo.invitations(h).filter { it.status == "pending" } else emptyList()
             UiState.Ready(MembersData(members, invitations))
         } catch (e: ApiException) {
-            UiState.Error(e.message, e.code)
+            state.afterFailure(e)
         }
     }
 
@@ -63,7 +63,7 @@ class MembersViewModel @Inject constructor(private val repo: Repository) : ViewM
     fun invite(h: String, role: String, hours: Int) = act(h, true) { created = repo.createInvitation(h, role, hours) }
     fun revoke(h: String, id: String) = act(h, true) { repo.revokeInvitation(h, id) }
     fun setRole(h: String, u: String, role: String, canInvite: Boolean) = act(h, canInvite) { repo.updateMemberRole(h, u, role) }
-    fun remove(h: String, u: String, canInvite: Boolean) = act(h, canInvite) { repo.removeMember(h, u) }
+    fun remove(h: String, u: String, canInvite: Boolean, done: () -> Unit) = act(h, canInvite) { repo.removeMember(h, u); done() }
     fun clearCreated() { created = null }
 }
 
@@ -87,6 +87,7 @@ fun MembersScreen(household: HouseholdDto, vm: MembersViewModel = hiltViewModel(
             UiState.Loading -> item { LoadingState() }
             is UiState.Error -> item { ErrorState(s.message) { vm.load(household.id, canInvite) } }
             is UiState.Ready -> {
+                item { RefreshProblem(s.refreshError) { vm.load(household.id, canInvite) } }
                 items(s.data.members, key = { it.userId }) { m ->
                     val role = HouseholdRole.of(m.role) ?: HouseholdRole.VIEWER
                     GlassCard {
@@ -131,7 +132,7 @@ fun MembersScreen(household: HouseholdDto, vm: MembersViewModel = hiltViewModel(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(HouseholdRole.label(inv.role), style = MaterialTheme.typography.bodyMedium)
-                                    Muted("${inv.email ?: "anyone with the link"} · expires ${relativeTime(inv.expiresAt).replace(" ago", "")}")
+                                    Muted("${inv.email ?: "anyone with the link"} · expires ${timeUntil(inv.expiresAt)}")
                                 }
                                 TextButton(onClick = { vm.revoke(household.id, inv.id) }, enabled = !vm.busy) { Text("Revoke") }
                             }
@@ -148,7 +149,8 @@ fun MembersScreen(household: HouseholdDto, vm: MembersViewModel = hiltViewModel(
             confirmLabel = "Remove",
             destructive = true,
             busy = vm.busy,
-            onConfirm = { vm.remove(household.id, m.userId, canInvite); removing = null },
+            error = vm.error,
+            onConfirm = { vm.remove(household.id, m.userId, canInvite) { removing = null } },
             onDismiss = { removing = null },
         )
     }

@@ -3,11 +3,15 @@ package com.arungastudio.homelink.data.auth
 import com.arungastudio.homelink.data.api.AuthResponse
 import com.arungastudio.homelink.data.api.RefreshRequest
 import com.arungastudio.homelink.data.api.UserDto
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -69,7 +73,7 @@ class SessionManager(
         }
         when (refresh(staleToken = null)) {
             RefreshOutcome.Refreshed -> Unit
-            RefreshOutcome.Rejected -> _state.value = SessionState.SignedOut(expired = true)
+            RefreshOutcome.Rejected -> if (_state.value == SessionState.Loading) _state.value = SessionState.SignedOut(expired = true)
             // Offline at start-up: nobody rejected the session, so open the app with its
             // saved data. The first request that gets through refreshes the session.
             RefreshOutcome.NetworkError -> _state.value = savedUser()?.let { SessionState.SignedIn(it) } ?: SessionState.SignedOut()
@@ -90,19 +94,33 @@ class SessionManager(
         val body = json.encodeToString(RefreshRequest.serializer(), RefreshRequest(token))
             .toRequestBody("application/json".toMediaType())
         val req = Request.Builder().url(baseUrl + "api/v1/auth/refresh").post(body).build()
-        try {
-            bareClient.newCall(req).execute().use { res ->
-                if (res.code == 401 || res.code == 403) return signOutLocked(expired = true)
-                if (!res.isSuccessful) return RefreshOutcome.NetworkError
-                val parsed = json.decodeFromString(AuthResponse.serializer(), res.body!!.string())
-                accessToken = parsed.accessToken
-                parsed.refreshToken?.let { store.put(REFRESH_KEY, it) }
-                signedIn(parsed.user)
-                return RefreshOutcome.Refreshed
+        // This blocks, and Android forbids network calls on the main thread. It must also
+        // finish once sent: the old token is spent, so a lost answer would end the session.
+        withContext(NonCancellable + Dispatchers.IO) { exchange(req, token) }
+    }
+
+    private fun exchange(req: Request, token: String): RefreshOutcome = try {
+        bareClient.newCall(req).execute().use { res ->
+            val body = res.body?.string().orEmpty()
+            when {
+                // Signed out (or in as someone else) while waiting: this answer is no longer wanted.
+                store.get(REFRESH_KEY) != token -> RefreshOutcome.Rejected
+                res.code == 401 || res.code == 403 -> signOutLocked(expired = true)
+                !res.isSuccessful -> RefreshOutcome.NetworkError
+                else -> {
+                    val parsed = json.decodeFromString(AuthResponse.serializer(), body)
+                    accessToken = parsed.accessToken
+                    parsed.refreshToken?.let { store.put(REFRESH_KEY, it) }
+                    signedIn(parsed.user)
+                    RefreshOutcome.Refreshed
+                }
             }
-        } catch (e: java.io.IOException) {
-            return RefreshOutcome.NetworkError
         }
+    } catch (e: java.io.IOException) {
+        RefreshOutcome.NetworkError
+    } catch (e: SerializationException) {
+        // Not our API answering, such as the sign-in page of a public Wi-Fi network.
+        RefreshOutcome.NetworkError
     }
 
     private fun signOutLocked(expired: Boolean): RefreshOutcome {

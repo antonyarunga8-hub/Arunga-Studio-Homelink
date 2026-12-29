@@ -31,6 +31,17 @@ fun relativeMillis(ms: Long): String {
     }
 }
 
+/** "in 3 days", or "expired". */
+fun timeUntil(iso: String?, now: Instant = Instant.now()): String {
+    val s = Duration.between(now, parseInstant(iso) ?: return "—").seconds
+    return when {
+        s <= 0 -> "expired"
+        s < 5400 -> "in ${maxOf(1, (s / 60.0).roundToInt())} min"
+        s < 129_600 -> "in ${(s / 3600.0).roundToInt()} hours"
+        else -> "in ${(s / 86400.0).roundToInt()} days"
+    }
+}
+
 fun dateTime(iso: String?): String {
     val t = parseInstant(iso) ?: return "—"
     return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(t)

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -47,6 +48,7 @@ fun AppShell(
     unread: Int,
     theme: String,
     startSection: String?,
+    onSectionOpened: () -> Unit,
     onSelectHousehold: (String) -> Unit,
     onRefreshUnread: () -> Unit,
     onTheme: (String) -> Unit,
@@ -67,6 +69,7 @@ fun AppShell(
             "gateways" -> nav.navigate("gateways") { launchSingleTop = true }
             "devices" -> nav.navigate("devices") { launchSingleTop = true }
         }
+        if (startSection != null) onSectionOpened()
     }
 
     Scaffold(
@@ -140,12 +143,9 @@ fun AppShell(
                             headlineContent = { Text(h.name) },
                             supportingContent = { Text(HouseholdRole.label(h.role)) },
                             leadingContent = { RadioButton(selected = h.id == household.id, onClick = null) },
-                            modifier = Modifier.clickable(role = Role.RadioButton) {
+                            modifier = Modifier.selectable(h.id == household.id, role = Role.RadioButton) {
                                 pickerOpen = false
-                                if (h.id != household.id) {
-                                    onSelectHousehold(h.id)
-                                    nav.navigate("overview") { popUpTo(0) }
-                                }
+                                if (h.id != household.id) onSelectHousehold(h.id)
                             },
                         )
                     }

@@ -19,7 +19,6 @@ import com.arungastudio.homelink.data.repo.Repository
 import com.arungastudio.homelink.ui.*
 import com.arungastudio.homelink.ui.components.*
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -30,9 +29,9 @@ class OverviewViewModel @javax.inject.Inject constructor(private val repo: Repos
     var state by mutableStateOf<UiState<OverviewData>>(UiState.Loading); private set
     var refreshing by mutableStateOf(false); private set
 
-    fun load(h: String, quiet: Boolean = false) = viewModelScope.launch {
-        if (!quiet && state !is UiState.Ready) state = UiState.Loading
-        refreshing = quiet
+    fun load(h: String, byUser: Boolean = false) = viewModelScope.launch {
+        if (state is UiState.Error) state = UiState.Loading
+        refreshing = byUser
         try {
             val o = repo.overview(h)
             val canNetwork = o.data.household.can("network.read")
@@ -41,7 +40,7 @@ class OverviewViewModel @javax.inject.Inject constructor(private val repo: Repos
             val incidents = if (canNetwork && o.cachedAt == null) runCatching { repo.incidents(h) }.getOrDefault(emptyList()) else emptyList()
             state = UiState.Ready(OverviewData(o.data, summary, incidents), o.cachedAt)
         } catch (e: ApiException) {
-            if (state !is UiState.Ready || !quiet) state = UiState.Error(e.message, e.code)
+            state = state.afterFailure(e)
         } finally {
             refreshing = false
         }
@@ -51,15 +50,9 @@ class OverviewViewModel @javax.inject.Inject constructor(private val repo: Repos
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OverviewScreen(householdId: String, onDevices: () -> Unit, onGateways: () -> Unit, vm: OverviewViewModel = hiltViewModel()) {
-    LaunchedEffect(householdId) {
-        vm.load(householdId)
-        // Gentle auto-refresh while the screen is visible (agent reports every minute).
-        while (true) {
-            delay(60_000)
-            vm.load(householdId, quiet = true)
-        }
-    }
-    PullToRefreshBox(isRefreshing = vm.refreshing, onRefresh = { vm.load(householdId, quiet = true) }) {
+    // The agent reports every minute.
+    RefreshWhileVisible(householdId) { vm.load(householdId).join() }
+    PullToRefreshBox(isRefreshing = vm.refreshing, onRefresh = { vm.load(householdId, byUser = true) }) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
             when (val s = vm.state) {
                 UiState.Loading -> item { LoadingState() }
@@ -68,13 +61,14 @@ fun OverviewScreen(householdId: String, onDevices: () -> Unit, onGateways: () ->
                     val o = s.data.overview
                     item { ScreenTitle("Network overview", o.household.name) }
                     item { OfflineBanner(s.cachedAt) }
+                    item { RefreshProblem(s.refreshError) { vm.load(householdId) } }
                     if (o.hasDevelopmentData) item { DevDataBanner() }
                     if (o.gateways.isEmpty()) {
                         item {
                             EmptyState(
                                 "No gateway paired yet",
                                 "Home Link needs a gateway agent running on your router or a computer on your network before it can show anything.",
-                            ) { if (o.household.can("gateways.read")) Button(onClick = onGateways) { Text("Pair a gateway") } }
+                            ) { if (o.household.can("gateways.enroll")) Button(onClick = onGateways) { Text("Pair a gateway") } }
                         }
                     } else {
                         item { HealthCard(o) }

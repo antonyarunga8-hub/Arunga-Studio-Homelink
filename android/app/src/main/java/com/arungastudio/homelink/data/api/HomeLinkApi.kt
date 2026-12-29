@@ -68,5 +68,5 @@ interface HomeLinkApi {
     @GET("api/v1/home-link/notifications")
     suspend fun notifications(@Query("householdId") householdId: String? = null, @Query("unread") unread: String? = null, @Query("limit") limit: Int = 50): NotificationList
     @POST("api/v1/home-link/notifications/{id}/read") suspend fun markRead(@Path("id") id: String): NotificationDto
-    @POST("api/v1/home-link/notifications/read-all") suspend fun markAllRead(): Response<Unit>
+    @POST("api/v1/home-link/notifications/read-all") suspend fun markAllRead(@Body body: ReadAllRequest): Response<Unit>
 }
