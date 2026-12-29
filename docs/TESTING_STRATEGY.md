@@ -47,7 +47,7 @@ Run on 2026-12-29, same PC and tool versions as below, branch `phase-2/platform`
 | Live API outage | Web showed the retry screen and recovered; the agent replayed 2 saved reports |
 | Browser check of the production build with its CSP | All household pages open at 375 px without sideways scrolling; no CSP errors |
 | `npm audit`, `govulncheck` | 0 vulnerabilities, none found |
-| GitHub Actions for this branch | Not run (branch not pushed) |
+| GitHub Actions for this branch | Not run: the branch is on GitHub at `ba4b2fe`, but CI only ran for `main`. The trigger is changed; it takes effect with the next push |
 
 The first live run failed at household creation (HTTP 500). The unit tests had
 missed it because they always use a replica set, and the live run used a

@@ -11,7 +11,8 @@ runners (including macOS) are free.
 | Gateway agent (Go) | `gofmt` check → `go vet` → `go test -race` → cross-compile linux/arm64, linux/mipsle (softfloat), linux/amd64, linux/arm (v7) → `govulncheck` |
 
 The run for `d61d3c7` (first slice) passed on GitHub. The `phase-2/platform`
-branch has not been pushed, so its CI has not run on GitHub yet.
+branch is on GitHub, but CI has not run for it: until 2026-12-29 pushes only
+triggered CI on `main`.
 
 ## `.github/workflows/mobile.yml` — changes under `android/` or `ios/`, or manual
 

@@ -39,7 +39,7 @@ data; M = wrong behaviour in a realistic case; L = hardening.
 
 ## Before release
 
-1. Push the branch so CI can run, including the first iOS build ever.
+1. Push the new commits so CI can run, including the first iOS build ever.
 2. Test on a physical OpenWrt router, an Android phone and an iPhone.
 3. Put the web app and API under one domain, or sessions will fail in browsers
    that block third-party cookies ([KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)).
