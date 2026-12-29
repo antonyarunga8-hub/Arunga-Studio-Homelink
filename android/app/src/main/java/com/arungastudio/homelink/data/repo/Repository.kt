@@ -85,7 +85,7 @@ class Repository @Inject constructor(
     suspend fun devices(h: String) = cached("devices:$h", ItemList.serializer(DeviceDto.serializer())) { api.devices(h) }
     suspend fun device(h: String, d: String) = call { api.device(h, d) }
     suspend fun renameDevice(h: String, d: String, label: String?) =
-        call { api.updateDevice(h, d, DeviceUpdate(label = label?.trim()?.ifEmpty { null })) }
+        call { api.updateDevice(h, d, DeviceRename.of(label)) }
 
     suspend fun gateways(h: String) = call { api.gateways(h) }.items
     suspend fun createEnrollment(h: String, name: String) = call { api.createEnrollment(h, EnrollmentRequest(name.trim())) }

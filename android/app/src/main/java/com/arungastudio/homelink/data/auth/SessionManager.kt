@@ -24,7 +24,8 @@ sealed interface SessionState {
  * Owns the session. The short-lived access token is kept in memory only; the
  * refresh token is kept encrypted in [SecretStore]. Refresh tokens rotate on
  * every use and the server revokes the whole family if an old one is reused,
- * so refreshes are serialised with a mutex.
+ * so refreshes are serialised with a mutex. The profile is stored beside the
+ * token so the app can open offline and show its saved data.
  */
 class SessionManager(
     private val store: SecretStore,
@@ -45,12 +46,20 @@ class SessionManager(
     fun onAuthenticated(res: AuthResponse) {
         accessToken = res.accessToken
         res.refreshToken?.let { store.put(REFRESH_KEY, it) }
-        _state.value = SessionState.SignedIn(res.user)
+        signedIn(res.user)
     }
 
     fun updateUser(user: UserDto) {
-        if (_state.value is SessionState.SignedIn) _state.value = SessionState.SignedIn(user)
+        if (_state.value is SessionState.SignedIn) signedIn(user)
     }
+
+    private fun signedIn(user: UserDto) {
+        store.put(USER_KEY, json.encodeToString(UserDto.serializer(), user))
+        _state.value = SessionState.SignedIn(user)
+    }
+
+    private fun savedUser(): UserDto? =
+        store.get(USER_KEY)?.let { runCatching { json.decodeFromString(UserDto.serializer(), it) }.getOrNull() }
 
     /** Restores a session at app start. */
     suspend fun restore() {
@@ -61,9 +70,9 @@ class SessionManager(
         when (refresh(staleToken = null)) {
             RefreshOutcome.Refreshed -> Unit
             RefreshOutcome.Rejected -> _state.value = SessionState.SignedOut(expired = true)
-            // Offline at start-up: stay signed out of the UI but keep the token
-            // so the next attempt can restore the session.
-            RefreshOutcome.NetworkError -> _state.value = SessionState.SignedOut(expired = false)
+            // Offline at start-up: nobody rejected the session, so open the app with its
+            // saved data. The first request that gets through refreshes the session.
+            RefreshOutcome.NetworkError -> _state.value = savedUser()?.let { SessionState.SignedIn(it) } ?: SessionState.SignedOut()
         }
     }
 
@@ -76,7 +85,7 @@ class SessionManager(
      */
     suspend fun refresh(staleToken: String?): RefreshOutcome = mutex.withLock {
         val current = accessToken
-        if (staleToken != null && current != null && current != staleToken) return RefreshOutcome.Refreshed
+        if (current != null && current != staleToken) return RefreshOutcome.Refreshed
         val token = store.get(REFRESH_KEY) ?: return signOutLocked(expired = true)
         val body = json.encodeToString(RefreshRequest.serializer(), RefreshRequest(token))
             .toRequestBody("application/json".toMediaType())
@@ -88,7 +97,7 @@ class SessionManager(
                 val parsed = json.decodeFromString(AuthResponse.serializer(), res.body!!.string())
                 accessToken = parsed.accessToken
                 parsed.refreshToken?.let { store.put(REFRESH_KEY, it) }
-                _state.value = SessionState.SignedIn(parsed.user)
+                signedIn(parsed.user)
                 return RefreshOutcome.Refreshed
             }
         } catch (e: java.io.IOException) {
@@ -99,6 +108,7 @@ class SessionManager(
     private fun signOutLocked(expired: Boolean): RefreshOutcome {
         accessToken = null
         store.put(REFRESH_KEY, null)
+        store.put(USER_KEY, null)
         _state.value = SessionState.SignedOut(expired)
         return RefreshOutcome.Rejected
     }
@@ -108,11 +118,13 @@ class SessionManager(
         val token = store.get(REFRESH_KEY)
         accessToken = null
         store.put(REFRESH_KEY, null)
+        store.put(USER_KEY, null)
         _state.value = SessionState.SignedOut()
         return token
     }
 
     companion object {
         const val REFRESH_KEY = "refresh_token"
+        const val USER_KEY = "user"
     }
 }

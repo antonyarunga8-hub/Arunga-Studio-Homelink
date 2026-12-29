@@ -66,12 +66,17 @@ struct DeviceDTO: Codable, Identifiable, Equatable {
     let band: String?
     let signalDbm: Int?
     let online: Bool
+    /// online, offline or unknown (no recent list from the gateway). Absent from older servers.
+    var presence: String? = nil
     let source: String
     let identity: String
     let restricted: Bool?
     let randomizedMac: Bool?
     let firstSeenAt: String
     let lastSeenAt: String
+
+    var shownPresence: String { presence ?? (online ? "online" : "offline") }
+    var presenceText: String { shownPresence == "online" ? "Online" : shownPresence == "unknown" ? "Not confirmed" : "Offline" }
 }
 
 struct DeviceEventDTO: Decodable, Hashable { let type: String; let at: String }
@@ -88,7 +93,7 @@ struct TelemetryPoint: Codable, Equatable {
     let isStale: Bool?
 }
 
-struct DeviceCounts: Codable, Equatable { let total: Int; let online: Int; let source: String? }
+struct DeviceCounts: Codable, Equatable { let total: Int; let online: Int; var unknown: Int? = nil; let source: String? }
 struct Health: Codable, Equatable { let score: Int?; let status: String; let reasons: [String] }
 
 struct OverviewDTO: Codable, Equatable {

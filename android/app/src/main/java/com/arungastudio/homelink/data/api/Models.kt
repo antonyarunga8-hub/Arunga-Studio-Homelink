@@ -2,7 +2,10 @@ package com.arungastudio.homelink.data.api
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /*
  * Wire models mirroring packages/contracts/src/api.ts. Unknown fields are
@@ -92,6 +95,8 @@ data class DeviceDto(
     val band: String? = null,
     val signalDbm: Int? = null,
     val online: Boolean,
+    /** online, offline or unknown (no recent list from the gateway). Absent from older servers. */
+    val presence: String? = null,
     val category: String,
     val categorySource: String,
     val source: String,
@@ -102,14 +107,20 @@ data class DeviceDto(
     val randomizedMac: Boolean = false,
     val firstSeenAt: String,
     val lastSeenAt: String,
-)
+) {
+    val shownPresence: String get() = presence ?: if (online) "online" else "offline"
+}
 
 @Serializable data class DeviceEventDto(val type: String, val at: String)
 @Serializable data class DeviceDetailResponse(val device: DeviceDto, val events: List<DeviceEventDto> = emptyList())
 
-/** Fields left null are not sent (explicitNulls = false), so only edited fields change. */
+/** Clearing a name needs an explicit JSON null, which `explicitNulls = false` would drop from a nullable field. */
 @Serializable
-data class DeviceUpdate(val label: String? = null, val category: String? = null)
+data class DeviceRename(val label: JsonElement) {
+    companion object {
+        fun of(name: String?) = DeviceRename(name?.trim()?.ifEmpty { null }?.let(::JsonPrimitive) ?: JsonNull)
+    }
+}
 
 @Serializable
 data class TelemetryPointDto(
@@ -128,7 +139,7 @@ data class TelemetryPointDto(
     val isStale: Boolean = false,
 )
 
-@Serializable data class DeviceCounts(val total: Int, val online: Int, val source: String? = null)
+@Serializable data class DeviceCounts(val total: Int, val online: Int, val unknown: Int = 0, val source: String? = null)
 @Serializable data class HealthDto(val score: Int? = null, val status: String, val reasons: List<String> = emptyList())
 
 @Serializable

@@ -81,7 +81,14 @@ final class AppModel {
             phase = .signedIn(user)
             await loadHouseholds()
         case .rejected: phase = .signedOut(expired: true)
-        case .offline: phase = .signedOut(expired: false)
+        case .offline:
+            // Nobody rejected the session: open with saved data; the first request that gets through refreshes it.
+            guard let user = service.api.savedUser else {
+                phase = .signedOut(expired: false)
+                return
+            }
+            phase = .signedIn(user)
+            await loadHouseholds()
         }
     }
 

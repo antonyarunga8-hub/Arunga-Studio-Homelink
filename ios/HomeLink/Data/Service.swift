@@ -78,6 +78,7 @@ final class HomeLinkService {
 
     func updateProfile(name: String) async throws -> UserDTO {
         let r: MeResponse = try await decode(api.send("PATCH", "api/v1/auth/me", body: ["displayName": name.trimmingCharacters(in: .whitespaces)]))
+        api.saveUser(r.user)
         return r.user
     }
 

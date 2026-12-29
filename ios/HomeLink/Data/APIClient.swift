@@ -27,6 +27,7 @@ actor TokenRefresher {
 @MainActor
 final class APIClient {
     static let refreshKey = "refresh_token"
+    static let userKey = "user"
 
     let baseURL: URL
     private let session: URLSession
@@ -54,12 +55,24 @@ final class APIClient {
     func adopt(_ auth: AuthResponse) {
         accessToken = auth.accessToken
         if let r = auth.refreshToken { store.set(Self.refreshKey, r) }
+        saveUser(auth.user)
+    }
+
+    /// The profile is kept beside the token so the app can open offline and show its saved data.
+    func saveUser(_ user: UserDTO) {
+        store.set(Self.userKey, (try? Self.encoder.encode(user)).flatMap { String(data: $0, encoding: .utf8) })
+    }
+
+    var savedUser: UserDTO? {
+        guard let json = store.get(Self.userKey) else { return nil }
+        return try? Self.decoder.decode(UserDTO.self, from: Data(json.utf8))
     }
 
     func forget() -> String? {
         let token = store.get(Self.refreshKey)
         accessToken = nil
         store.set(Self.refreshKey, nil)
+        store.set(Self.userKey, nil)
         return token
     }
 
@@ -100,6 +113,10 @@ final class APIClient {
                 return await self.refreshForRetry()
             }
             guard ok else {
+                // A rejected refresh forgets the token. If it is still here the server gave no answer: stay signed in.
+                if hasRefreshToken {
+                    throw APIError(code: "offline", message: "Can't reach Home Link. Check your connection and try again.", status: 0)
+                }
                 onSessionLost?()
                 throw APIError(code: "unauthorized", message: "Your session ended. Please sign in again.", status: 401)
             }

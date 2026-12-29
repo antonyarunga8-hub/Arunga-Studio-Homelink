@@ -43,6 +43,8 @@ class RefreshAuthenticator(private val session: SessionManager) : Authenticator 
         if (path.contains("/auth/login") || path.contains("/auth/register") || path.contains("/auth/refresh")) return null
         val failed = response.request.header("Authorization")?.removePrefix("Bearer ")
         val outcome = runBlocking { session.refresh(staleToken = failed) }
+        // No answer is not a rejection: report it as a connection problem so saved data is shown.
+        if (outcome == SessionManager.RefreshOutcome.NetworkError) throw IOException("Session refresh got no answer")
         if (outcome != SessionManager.RefreshOutcome.Refreshed) return null
         val token = session.accessToken ?: return null
         return response.request.newBuilder().header("Authorization", "Bearer $token").build()

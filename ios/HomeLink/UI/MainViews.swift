@@ -106,6 +106,7 @@ struct OverviewView: View {
                                 if o.devices.source == "simulated" { Pill(text: "Simulated", tone: .warn) }
                             }
                             Text("\(o.devices.online) online of \(o.devices.total)").font(.headline)
+                            if let n = o.devices.unknown, n > 0 { Text("\(n) not confirmed: no recent device list from the gateway.").font(.caption).foregroundStyle(.secondary) }
                             if household.can("devices.read") { Button("Explore devices") { openTab("devices") } }
                         }
                         GlassCard {
@@ -227,8 +228,8 @@ struct DevicesView: View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return list.filter { d in
             let f: Bool = switch filter {
-            case "online": d.online
-            case "offline": !d.online
+            case "online": d.shownPresence == "online"
+            case "offline": d.shownPresence == "offline"
             case "unnamed": d.label == nil
             default: true
             }
@@ -264,10 +265,10 @@ struct DevicesView: View {
                         ForEach(shown) { d in
                             NavigationLink { DeviceDetailView(household: household, deviceId: d.id) } label: {
                                 HStack {
-                                    StatusDot(tone: d.online ? .good : .neutral)
+                                    StatusDot(tone: d.shownPresence == "online" ? .good : d.shownPresence == "unknown" ? .warn : .neutral)
                                     VStack(alignment: .leading) {
                                         Text(d.displayName)
-                                        Text([d.online ? "Online" : "Offline", d.ipv4, Self.connection(d)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                                        Text([d.presenceText, d.ipv4, Self.connection(d)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
                                     if d.restricted ?? false { Pill(text: "Private") }
@@ -322,7 +323,7 @@ struct DeviceDetailView: View {
                 case .ready(let detail, _):
                     let d = detail.device
                     GlassCard {
-                        KeyValueRow(key: "Status", value: d.online ? "Online" : "Offline · last seen \(Format.relative(d.lastSeenAt))")
+                        KeyValueRow(key: "Status", value: d.shownPresence == "online" ? "Online" : "\(d.presenceText) · last seen \(Format.relative(d.lastSeenAt))")
                         KeyValueRow(key: "Connection", value: DevicesView.connection(d))
                         if let s = d.signalDbm { KeyValueRow(key: "Signal", value: "\(s) dBm") }
                         KeyValueRow(key: "IP address", value: d.ipv4 ?? "—")

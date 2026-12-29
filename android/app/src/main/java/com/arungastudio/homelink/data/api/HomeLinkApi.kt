@@ -42,7 +42,7 @@ interface HomeLinkApi {
 
     @GET("api/v1/home-link/households/{h}/devices") suspend fun devices(@Path("h") h: String): ItemList<DeviceDto>
     @GET("api/v1/home-link/households/{h}/devices/{d}") suspend fun device(@Path("h") h: String, @Path("d") d: String): DeviceDetailResponse
-    @PATCH("api/v1/home-link/households/{h}/devices/{d}") suspend fun updateDevice(@Path("h") h: String, @Path("d") d: String, @Body body: DeviceUpdate): DeviceDto
+    @PATCH("api/v1/home-link/households/{h}/devices/{d}") suspend fun updateDevice(@Path("h") h: String, @Path("d") d: String, @Body body: DeviceRename): DeviceDto
 
     @GET("api/v1/home-link/households/{h}/gateways") suspend fun gateways(@Path("h") h: String): ItemList<GatewayDto>
     @POST("api/v1/home-link/households/{h}/gateways/enrollments") suspend fun createEnrollment(@Path("h") h: String, @Body body: EnrollmentRequest): EnrollmentDto

@@ -149,6 +149,7 @@ private fun DevicesCard(o: OverviewDto, onDevices: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Eyebrow("Devices")
                 Text("${o.devices.online} online of ${o.devices.total}", style = MaterialTheme.typography.titleMedium)
+                if (o.devices.unknown > 0) Muted("${o.devices.unknown} not confirmed: no recent device list from the gateway.")
             }
             if (o.devices.source == "simulated") Pill("Simulated", Tone.Warn)
         }

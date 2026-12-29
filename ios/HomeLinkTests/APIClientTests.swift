@@ -90,6 +90,24 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(store.get(APIClient.refreshKey))
     }
 
+    func testUnansweredRefreshKeepsTheSession() async throws {
+        client.adopt(try APIClient.decoder.decode(AuthResponse.self, from: Self.auth("STALE", String(repeating: "K", count: 40))))
+        var lost = false
+        client.onSessionLost = { lost = true }
+        StubProtocol.handler = { req in (req.url!.path.hasSuffix("/auth/refresh") ? 503 : 401, Data("{}".utf8)) }
+        do {
+            let _: MeResponse = try await client.get("api/v1/auth/me")
+            XCTFail("expected failure")
+        } catch let e as APIError {
+            XCTAssertTrue(e.isOffline)
+        }
+        XCTAssertFalse(lost)
+        XCTAssertEqual(store.get(APIClient.refreshKey), String(repeating: "K", count: 40))
+        XCTAssertEqual(client.savedUser?.id, "u1")
+        _ = client.forget()
+        XCTAssertNil(client.savedUser)
+    }
+
     func testServerErrorMessageIsSurfaced() async throws {
         StubProtocol.handler = { _ in (403, Data(#"{"error":{"code":"forbidden","message":"Your role cannot do that"}}"#.utf8)) }
         do {

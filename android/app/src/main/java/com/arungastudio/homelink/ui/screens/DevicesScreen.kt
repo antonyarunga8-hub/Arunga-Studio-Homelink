@@ -45,8 +45,8 @@ fun filterDevices(list: List<DeviceDto>, query: String, filter: String): List<De
     val q = query.trim().lowercase()
     return list.filter { d ->
         val matchesFilter = when (filter) {
-            "online" -> d.online
-            "offline" -> !d.online
+            "online" -> d.shownPresence == "online"
+            "offline" -> d.shownPresence == "offline"
             "unnamed" -> d.label == null
             else -> true
         }
@@ -99,15 +99,21 @@ fun DevicesScreen(household: HouseholdDto, onOpen: (String) -> Unit, vm: Devices
 private fun DeviceRow(d: DeviceDto, onClick: () -> Unit) {
     GlassCard(Modifier.clickable(role = Role.Button, onClickLabel = "Open device details", onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusDot(if (d.online) Tone.Good else Tone.Neutral)
+            StatusDot(when (d.shownPresence) { "online" -> Tone.Good; "unknown" -> Tone.Warn; else -> Tone.Neutral })
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(d.displayName, style = MaterialTheme.typography.bodyMedium)
-                Muted(listOfNotNull(if (d.online) "Online" else "Offline", d.ipv4, connectionText(d)).joinToString(" · "))
+                Muted(listOfNotNull(presenceText(d), d.ipv4, connectionText(d)).joinToString(" · "))
             }
             if (d.restricted) Pill("Private")
         }
     }
+}
+
+fun presenceText(d: DeviceDto): String = when (d.shownPresence) {
+    "online" -> "Online"
+    "unknown" -> "Not confirmed"
+    else -> "Offline"
 }
 
 fun connectionText(d: DeviceDto): String = when (d.connection) {
@@ -156,7 +162,7 @@ fun DeviceDetailScreen(household: HouseholdDto, deviceId: String, vm: DeviceDeta
                 item { ScreenTitle(d.displayName, "Device") }
                 item {
                     GlassCard {
-                        KeyValue("Status", if (d.online) "Online" else "Offline · last seen ${relativeTime(d.lastSeenAt)}")
+                        KeyValue("Status", if (d.shownPresence == "online") "Online" else "${presenceText(d)} · last seen ${relativeTime(d.lastSeenAt)}")
                         KeyValue("Connection", connectionText(d))
                         d.signalDbm?.let { KeyValue("Signal", "$it dBm") }
                         KeyValue("IP address", d.ipv4 ?: "—")

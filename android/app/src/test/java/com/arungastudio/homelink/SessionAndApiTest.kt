@@ -110,13 +110,58 @@ class SessionAndApiTest {
         assertNull(store.get(SessionManager.REFRESH_KEY))
     }
 
+    private fun decodeAuth(access: String, refresh: String) =
+        HomeLinkJson.decodeFromString(com.arungastudio.homelink.data.api.AuthResponse.serializer(), auth(access, refresh))
+
+    /** A new process: only what is in the secret store survives. */
+    private fun restarted() = SessionManager(store, OkHttpClient(), server.url("/").toString(), HomeLinkJson)
+
     @Test
-    fun offlineAtStartKeepsTokenForLater() = runTest {
-        store.put(SessionManager.REFRESH_KEY, "KEEP".repeat(10))
+    fun offlineAtStartOpensTheAppWithTheSavedAccount() = runTest {
+        session.onAuthenticated(decodeAuth("A", "KEEP".repeat(10)))
+        val next = restarted()
         server.shutdown()
-        session.restore()
-        assertEquals(SessionState.SignedOut(expired = false), session.state.value)
+        next.restore()
+        assertEquals("u1", (next.state.value as SessionState.SignedIn).user.id)
+        assertNull(next.accessToken)
         assertEquals("KEEP".repeat(10), store.get(SessionManager.REFRESH_KEY))
+    }
+
+    @Test
+    fun signingOutForgetsTheSavedAccount() = runTest {
+        session.onAuthenticated(decodeAuth("A", "R".repeat(40)))
+        session.clear()
+        assertNull(store.get(SessionManager.USER_KEY))
+        server.shutdown()
+        val next = restarted()
+        next.restore()
+        assertEquals(SessionState.SignedOut(), next.state.value)
+    }
+
+    @Test
+    fun aRefreshWithoutAnAnswerIsAConnectionProblemNotASignOut() = runTest {
+        session.onAuthenticated(decodeAuth("STALE", "R".repeat(40)))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                MockResponse().setResponseCode(if (request.path == "/api/v1/auth/refresh") 503 else 401).setBody("{}")
+        }
+        try {
+            Repository(api, session, FakeCache()).gateways("h1")
+            throw AssertionError("expected failure")
+        } catch (e: ApiException) {
+            assertEquals("offline", e.code)
+        }
+        assertTrue(session.state.value is SessionState.SignedIn)
+    }
+
+    @Test
+    fun clearingADeviceNameSendsAnExplicitNull() = runTest {
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(500)) }
+        val repo = Repository(api, session, FakeCache())
+        runCatching { repo.renameDevice("h1", "d1", null) }
+        assertEquals("""{"label":null}""", server.takeRequest().body.readUtf8())
+        runCatching { repo.renameDevice("h1", "d1", " TV ") }
+        assertEquals("""{"label":"TV"}""", server.takeRequest().body.readUtf8())
     }
 
     @Test
