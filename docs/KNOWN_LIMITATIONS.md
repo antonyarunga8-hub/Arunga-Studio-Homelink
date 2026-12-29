@@ -12,7 +12,7 @@ VERIFIED, IMPLEMENTED NOT VERIFIED, BLOCKED, NOT STARTED.
 | No push notifications | Firebase Cloud Messaging / Apple Push credentials | Alerts are in-app; Android has an optional ~15-minute background check; iOS has no background alerts. |
 | Firebase sign-in unverified | Firebase project credentials | `AUTH_PROVIDER=firebase` path exists but has never run. |
 | Not deployed | Approval to deploy to Render / Atlas | No production URL; mobile release builds use `.invalid` placeholder URLs. |
-| iOS app not built | macOS with Xcode (or the macOS CI job on GitHub) | Code and tests written on Windows, never compiled here. |
+| iOS app not run on an iPhone | An iPhone and an Apple developer account | Builds and passes simulator tests in CI only. |
 | No store submission | Developer accounts, signing keys, approved app IDs | `com.arungastudio.homelink` is a placeholder. |
 | AI troubleshooting | Approved provider and budget | Rule-based engine only; AI marked unavailable. |
 
