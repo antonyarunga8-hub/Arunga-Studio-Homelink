@@ -34,12 +34,13 @@ data; M = wrong behaviour in a realistic case; L = hardening.
 | Web | M | Device links in notifications led nowhere; long lists stopped at the first page; devices could not be removed | Fixed | session.test.tsx |
 | Web | L | No security headers for hosting | Added, not deployed | browser check |
 | Android | M | Starting offline showed the sign-in screen; clearing a device name failed | Fixed | SessionAndApiTest.kt |
-| iOS | M | Losing the connection signed people out | Written, **never compiled** | APIClientTests.swift (not run) |
-| CI | L | Phase 2 branches did not trigger CI; Go version was outdated | Changed, takes effect after a push | none |
+| iOS | M | Losing the connection signed people out | Fixed | APIClientTests.swift (passed in CI on a simulator) |
+| CI | L | Phase 2 branches did not trigger CI; Go version was outdated | Fixed; first run in TESTING_STRATEGY.md | none |
+| CI | M | `gradlew` was not executable, so the Android job could not start on Linux | Fixed, not yet re-run | none |
 
 ## Before release
 
-1. Push the new commits so CI can run, including the first iOS build ever.
+1. Get the Android CI job passing.
 2. Test on a physical OpenWrt router, an Android phone and an iPhone.
 3. Put the web app and API under one domain, or sessions will fail in browsers
    that block third-party cookies ([KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)).

@@ -39,15 +39,15 @@ Run on 2026-12-29, same PC and tool versions as below, branch `phase-2/platform`
 | Contracts / API / web tests | 25/25, 90/90, 22/22 |
 | Production builds | Pass |
 | Go format, vet, tests; cross-compile for arm, arm64, mipsle, amd64 | Pass; 45 tests |
-| `go test -race` | Not run (no C compiler here); runs in CI |
+| `go test -race` | Pass, in CI |
 | Android unit tests, instrumented-test APK build, lint | 17/17; built; 0 errors, 59 warnings |
 | Android on a device or emulator | Not run |
-| iOS build and tests | Not run (needs macOS) |
+| iOS build and simulator tests | Pass, in CI (first build ever) |
 | Live journeys | 55/55 |
 | Live API outage | Web showed the retry screen and recovered; the agent replayed 2 saved reports |
 | Browser check of the production build with its CSP | All household pages open at 375 px without sideways scrolling; no CSP errors |
 | `npm audit`, `govulncheck` | 0 vulnerabilities, none found |
-| GitHub Actions for this branch | Not run: the branch is on GitHub at `ba4b2fe`, but CI only ran for `main`. The trigger is changed; it takes effect with the next push |
+| GitHub Actions for this branch | First run, `d78108c`: Node, Go and iOS jobs passed. The Android job stopped before any test because `gradlew` was not executable on Linux; fixed, not yet re-run |
 
 The first live run failed at household creation (HTTP 500). The unit tests had
 missed it because they always use a replica set, and the live run used a

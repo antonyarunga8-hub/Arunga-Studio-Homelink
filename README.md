@@ -88,7 +88,7 @@ Full table with evidence: [docs/PRODUCT_REQUIREMENTS.md](docs/PRODUCT_REQUIREMEN
 | Web application (all workflows, themes, accessibility basics) | IMPLEMENTED; component tests and manual browser checks, no automated E2E/a11y |
 | OpenWrt adapter and procd service | BLOCKED (needs a physical router; fixture-tested only) |
 | Android app | Built: 17/17 unit tests pass, lint has no errors, debug APK produced; IMPLEMENTED, NOT VERIFIED on a device or emulator |
-| iOS app | IMPLEMENTED, NOT VERIFIED (needs the macOS CI run) |
+| iOS app | Builds and passes its simulator tests in CI; NOT VERIFIED on an iPhone |
 | Deployment | NOT STARTED (needs approval) |
 
 Payments remain disabled (`ENABLE_GENERAL_PAYMENTS=false`, `VITE_ENABLE_PAYMENTS=false`); the API refuses to start if enabled.
