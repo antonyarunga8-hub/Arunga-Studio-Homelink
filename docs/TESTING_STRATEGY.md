@@ -53,6 +53,23 @@ The first live run failed at household creation (HTTP 500). The unit tests had
 missed it because they always use a replica set, and the live run used a
 standalone MongoDB. Fixed, with a standalone test added.
 
+## Mobile CI results
+
+Pull request 1, commit `a69516f`, 2026-12-29:
+[Mobile run 4](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52535679401).
+
+| Check | Runner and tools | Result |
+|---|---|---|
+| Android unit tests, lint | ubuntu-24.04, JDK 17, SDK 35 | Pass |
+| Android debug APK and instrumented-test APK | build tools 35.0.0 | Built and verified |
+| iOS app and tests, simulator build | macos-15-intel, Xcode 16.4 | Pass |
+| iOS unit and UI tests | iPhone simulator, iOS 18.5 or older (x86_64) | Pass, none failed or skipped |
+| iOS Release compile for arm64 iPhones | unsigned | Pass |
+| Artifacts | `homelink-debug-apk`, `android-reports`, `ios-results` | Uploaded, kept 14 days |
+
+Not covered: instrumented Android tests on an emulator or phone, iOS on a real
+iPhone or an arm64 simulator, signing and store builds.
+
 ## Results before the review
 
 Run on 2026-12-23, Windows 11, Node 26.15.0, Go 1.27.5, JDK 17.0.21, on branch
