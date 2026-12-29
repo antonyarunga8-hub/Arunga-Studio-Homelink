@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -86,7 +87,11 @@ func ReadLeases(fs FS, path string) (map[string]lease, error) {
 		if mac == "" {
 			continue
 		}
-		out[mac] = lease{IP: fields[2], Hostname: SanitizeHostname(fields[3])}
+		ip := fields[2]
+		if net.ParseIP(ip).To4() == nil {
+			ip = "" // one malformed address must not make the cloud reject the report
+		}
+		out[mac] = lease{IP: ip, Hostname: SanitizeHostname(fields[3])}
 	}
 	return out, sc.Err()
 }
@@ -156,12 +161,14 @@ func (o *OpenWrt) WifiStations(ctx context.Context) (map[string]station, error) 
 }
 
 func (o *OpenWrt) Devices(ctx context.Context) (protocol.Devices, error) {
-	leases, leaseErr := ReadLeases(o.FS, o.LeasesPath)
-	arp, arpErr := ReadARP(o.FS, o.LANInterfaces)
-	if leaseErr != nil && arpErr != nil {
-		return protocol.Devices{}, errors.Join(leaseErr, arpErr)
+	// Without the ARP table nobody can be seen as connected, so the list would
+	// wrongly show the whole household offline. Report it as unavailable instead.
+	arp, err := ReadARP(o.FS, o.LANInterfaces)
+	if err != nil {
+		return protocol.Devices{}, err
 	}
-	stations, _ := o.WifiStations(ctx) // Wi-Fi data is optional: wired-only routers have no hostapd.
+	leases, _ := ReadLeases(o.FS, o.LeasesPath) // Optional: names only; DHCP may run elsewhere.
+	stations, _ := o.WifiStations(ctx)          // Wi-Fi data is optional: wired-only routers have no hostapd.
 
 	type merged struct{ d protocol.Device }
 	byMAC := map[string]*merged{}

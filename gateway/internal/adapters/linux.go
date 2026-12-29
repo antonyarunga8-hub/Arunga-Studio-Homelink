@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -149,7 +150,15 @@ func readAll(fs FS, name string) (string, error) {
 	return string(b), err
 }
 
+// capDevices applies the protocol's limit of 512 devices. The order is fixed
+// (online first, then by address) so that the same devices are kept each time.
 func capDevices(items []protocol.Device) []protocol.Device {
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].Online != items[j].Online {
+			return items[i].Online
+		}
+		return items[i].MAC < items[j].MAC
+	})
 	if len(items) > 512 {
 		return items[:512]
 	}

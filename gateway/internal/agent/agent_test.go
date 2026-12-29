@@ -33,6 +33,9 @@ type fakeSender struct {
 	acceptKey  ed25519.PublicKey // when set, heartbeats signed by other keys are 401
 	currentKey ed25519.PrivateKey
 	rotated    ed25519.PrivateKey
+	serverTime string
+	// loseRotateResponse makes RotateKey take effect but report a network error.
+	loseRotateResponse bool
 }
 
 func (f *fakeSender) check() error {
@@ -71,7 +74,7 @@ func (f *fakeSender) SendRawTelemetry(_ context.Context, b []byte) error {
 	f.raw = append(f.raw, b)
 	return nil
 }
-func (f *fakeSender) PollCommands(context.Context) ([]protocol.CommandEnvelope, error) {
+func (f *fakeSender) PollCommands(context.Context) (*protocol.CommandPollResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.check(); err != nil {
@@ -80,7 +83,7 @@ func (f *fakeSender) PollCommands(context.Context) ([]protocol.CommandEnvelope, 
 	out := f.commands
 	f.commands = nil
 	f.pending = 0
-	return out, nil
+	return &protocol.CommandPollResponse{Items: out, ServerTime: f.serverTime}, nil
 }
 func (f *fakeSender) SendCommandResult(_ context.Context, id string, r protocol.CommandResult) error {
 	f.mu.Lock()
@@ -99,6 +102,9 @@ func (f *fakeSender) RotateKey(_ context.Context, k ed25519.PrivateKey) (*protoc
 	}
 	f.rotated = k
 	f.acceptKey = k.Public().(ed25519.PublicKey)
+	if f.loseRotateResponse {
+		return nil, errors.New("connection reset")
+	}
 	return &protocol.KeyRotateResponse{OK: true, KeyFingerprint: "fp"}, nil
 }
 func (f *fakeSender) SetPrivateKey(k ed25519.PrivateKey) {
@@ -129,10 +135,7 @@ func newAgent(s Sender) *Agent {
 }
 
 func TestCollectLabelsDevelopmentDataAsSimulated(t *testing.T) {
-	tel, err := newAgent(&fakeSender{}).Collect(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	tel := newAgent(&fakeSender{}).Collect(context.Background())
 	if tel.Devices.Source != protocol.SourceSimulated || tel.Internet.Source != protocol.SourceMeasured {
 		t.Fatalf("sources = %s / %s", tel.Devices.Source, tel.Internet.Source)
 	}
@@ -296,5 +299,107 @@ func TestInterruptedRotationRecoversToKeyTheCloudAccepts(t *testing.T) {
 	}
 	if id.PendingKey != nil || id.PrivateKey.Equal(next) {
 		t.Fatal("should have discarded the unconfirmed key")
+	}
+}
+
+// brokenAdapter is a router whose device list cannot be read.
+type brokenAdapter struct{ *adapters.Development }
+
+func (brokenAdapter) Kind() string { return "openwrt" }
+func (brokenAdapter) Devices(context.Context) (protocol.Devices, error) {
+	return protocol.Devices{}, errors.New("read /proc/net/arp: permission denied")
+}
+
+func TestUnreadableDeviceListDoesNotStopReporting(t *testing.T) {
+	s := &fakeSender{}
+	a := newAgent(s)
+	a.Adapter = brokenAdapter{adapters.NewDevelopment()}
+	if _, err := a.sendTelemetry(context.Background()); err != nil {
+		t.Fatalf("report not sent: %v", err)
+	}
+	d := s.telemetry[0].Devices
+	if d.Available == nil || *d.Available || d.Source != protocol.SourceReportedByRouter || d.Items == nil {
+		t.Fatalf("devices = %+v", d)
+	}
+	// A person asking for a fresh list must be told it failed, not "0 devices".
+	s.commands = []protocol.CommandEnvelope{{ID: "dddddddddddddddddddddddd", Type: "inventory.refresh", ExpiresAt: time.Now().Add(time.Minute).Format(time.RFC3339Nano), TimeoutSec: 10}}
+	if err := a.pollCommands(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.results["dddddddddddddddddddddddd"]; r.Status != "failed" {
+		t.Fatalf("inventory.refresh = %+v", r)
+	}
+}
+
+func TestLostRotationResponseRecoversWithoutRestart(t *testing.T) {
+	dir := t.TempDir()
+	id, _ := identity.LoadOrCreate(dir)
+	_ = id.SaveRecord(identity.Record{GatewayID: "g", Kind: "development", KeyCreatedAt: time.Now().Add(-40 * 24 * time.Hour)})
+	s := &fakeSender{loseRotateResponse: true, currentKey: id.PrivateKey, acceptKey: id.PrivateKey.Public().(ed25519.PublicKey)}
+	a := newAgent(s)
+	a.Identity = id
+	a.Buffer, _ = buffer.New(t.TempDir())
+	a.RotateKeyAfter = 30 * 24 * time.Hour
+	a.HeartbeatInterval = time.Millisecond
+	a.CommandInterval = time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := a.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if id.PendingKey != nil || s.rotated == nil || !id.PrivateKey.Equal(s.rotated) || !s.currentKey.Equal(s.rotated) {
+		t.Fatal("agent did not switch to the key the cloud accepts")
+	}
+}
+
+func TestUnsettledRotationNeverReplacesOrLosesThePendingKey(t *testing.T) {
+	dir := t.TempDir()
+	id, _ := identity.LoadOrCreate(dir)
+	_ = id.SaveRecord(identity.Record{GatewayID: "g", Kind: "development", KeyCreatedAt: time.Now().Add(-40 * 24 * time.Hour)})
+	pending, _ := id.BeginRotation()
+	// The cloud has the pending key and the client already uses it (saving it failed).
+	s := &fakeSender{acceptKey: pending.Public().(ed25519.PublicKey), currentKey: pending}
+	a := newAgent(s)
+	a.Identity = id
+	a.RotateKeyAfter = 30 * 24 * time.Hour
+	a.maybeRotateKey(context.Background())
+	if s.rotated != nil {
+		t.Fatal("started another rotation while one was unsettled")
+	}
+	reloaded, _ := identity.LoadOrCreate(dir)
+	if !reloaded.PrivateKey.Equal(pending) {
+		t.Fatal("the only key the cloud accepts was discarded")
+	}
+}
+
+func TestReplayKeepsReportsWhileTheKeyIsUnsettled(t *testing.T) {
+	id, _ := identity.LoadOrCreate(t.TempDir())
+	_, _ = id.BeginRotation()
+	a := newAgent(&fakeSender{failWith: &transport.APIError{Status: 401, Code: "unauthorized"}})
+	a.Identity = id
+	a.Buffer, _ = buffer.New(t.TempDir())
+	_ = a.Buffer.Push([]byte(`{}`))
+	a.drainBuffer(context.Background())
+	if a.Buffer.Len() != 1 {
+		t.Fatal("saved report was dropped because of an outdated key")
+	}
+}
+
+func TestCommandsRunWhenTheRouterClockIsWrong(t *testing.T) {
+	now := time.Now()
+	s := &fakeSender{serverTime: now.Format(time.RFC3339Nano), commands: []protocol.CommandEnvelope{
+		{ID: "eeeeeeeeeeeeeeeeeeeeeeee", Type: "agent.version", ExpiresAt: now.Add(30 * time.Second).Format(time.RFC3339Nano), TimeoutSec: 10},
+		{ID: "ffffffffffffffffffffffff", Type: "agent.version", ExpiresAt: now.Add(-time.Second).Format(time.RFC3339Nano), TimeoutSec: 10},
+	}}
+	a := newAgent(s)
+	a.Now = func() time.Time { return time.Now().Add(4 * time.Minute) }
+	if err := a.pollCommands(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.results["eeeeeeeeeeeeeeeeeeeeeeee"]; r.Status != "succeeded" {
+		t.Fatalf("valid command refused: %+v", r)
+	}
+	if r := s.results["ffffffffffffffffffffffff"]; r.Status != "rejected" {
+		t.Fatalf("expired command ran: %+v", r)
 	}
 }

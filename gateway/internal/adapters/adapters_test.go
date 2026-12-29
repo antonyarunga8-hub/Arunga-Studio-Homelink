@@ -138,3 +138,21 @@ func TestDevelopmentIsLabelledSimulated(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenWrtWithoutARPIsUnavailableNotEveryoneOffline(t *testing.T) {
+	o := &OpenWrt{
+		FS:         fixtureFS{"/tmp/dhcp.leases": leasesFixture},
+		Ubus:       func(context.Context, ...string) ([]byte, error) { return nil, errors.New("no hostapd") },
+		LeasesPath: "/tmp/dhcp.leases",
+	}
+	if d, err := o.Devices(context.Background()); err == nil {
+		t.Fatalf("want an error, got %+v", d)
+	}
+}
+
+func TestLeaseWithMalformedAddressIsKeptWithoutIt(t *testing.T) {
+	l, err := ReadLeases(fixtureFS{"l": "1 aa:bb:cc:00:00:01 not-an-ip phone *\n"}, "l")
+	if err != nil || l["aa:bb:cc:00:00:01"].IP != "" || l["aa:bb:cc:00:00:01"].Hostname != "phone" {
+		t.Fatalf("leases = %+v, %v", l, err)
+	}
+}

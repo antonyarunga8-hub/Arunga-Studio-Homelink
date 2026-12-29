@@ -82,6 +82,8 @@ type CommandEnvelope struct {
 
 type CommandPollResponse struct {
 	Items []CommandEnvelope `json:"items"`
+	// ServerTime lets the agent judge expiry by the cloud's clock (absent from older servers).
+	ServerTime string `json:"serverTime"`
 }
 
 // CommandResult status is one of succeeded, failed, rejected.
@@ -154,6 +156,9 @@ type Device struct {
 type Devices struct {
 	Items  []Device `json:"items"`
 	Source string   `json:"source"`
+	// Available is set to false when the device list could not be read; the
+	// cloud then keeps the last known list instead of marking everyone offline.
+	Available *bool `json:"available,omitempty"`
 }
 
 type Telemetry struct {

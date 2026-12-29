@@ -1,6 +1,6 @@
 # Gateway protocol (HL1) and agent architecture
 
-The gateway agent (`gateway/`, Go, standard library only, v0.2.0) is the only
+The gateway agent (`gateway/`, Go, standard library only, v0.3.0) is the only
 component that touches the household network. It runs on an OpenWrt router or
 a Linux machine on the LAN and only ever makes **outbound** HTTPS requests. No
 router administration interface is exposed to the internet, and the agent opens

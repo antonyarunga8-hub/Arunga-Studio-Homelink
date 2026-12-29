@@ -37,7 +37,7 @@ func (e *APIError) Error() string {
 }
 
 // Retryable reports whether a failed request may succeed later unchanged.
-// Network errors, 5xx, 429 and clock-skew are retryable; validation errors
+// Network errors, 5xx, 429, redirects (e.g. a captive portal) and clock-skew are retryable; validation errors
 // (other 4xx) are not, so the agent never retries a report the server rejected.
 func Retryable(err error) bool {
 	if err == nil || errors.Is(err, ErrRevoked) {
@@ -45,7 +45,7 @@ func Retryable(err error) bool {
 	}
 	var api *APIError
 	if errors.As(err, &api) {
-		return api.Status >= 500 || api.Status == 429 || api.Code == "clock_skew" || api.Code == "replay"
+		return api.Status >= 500 || (api.Status >= 300 && api.Status < 400) || api.Status == 429 || api.Code == "clock_skew" || api.Code == "replay"
 	}
 	return true
 }
@@ -87,6 +87,8 @@ func New(baseURL string) (*Client, error) {
 		BaseURL: u,
 		HTTP: &http.Client{
 			Timeout: 20 * time.Second,
+			// The API never redirects. Following one would send signed device data elsewhere.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			Transport: &http.Transport{
 				TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
 				MaxIdleConns:        2,
@@ -139,12 +141,12 @@ func (c *Client) SendRawTelemetry(ctx context.Context, body []byte) error {
 	return c.signedRaw(ctx, "/gateway-api/v1/telemetry", body, "", nil)
 }
 
-func (c *Client) PollCommands(ctx context.Context) ([]protocol.CommandEnvelope, error) {
+func (c *Client) PollCommands(ctx context.Context) (*protocol.CommandPollResponse, error) {
 	var out protocol.CommandPollResponse
 	if err := c.signedJSON(ctx, "/gateway-api/v1/commands/poll", struct{}{}, &out); err != nil {
 		return nil, err
 	}
-	return out.Items, nil
+	return &out, nil
 }
 
 func (c *Client) SendCommandResult(ctx context.Context, id string, r protocol.CommandResult) error {

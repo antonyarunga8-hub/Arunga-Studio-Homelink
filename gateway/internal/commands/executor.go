@@ -62,8 +62,27 @@ type Executor struct {
 	AgentVersion string
 	Now          func() time.Time
 
-	mu   sync.Mutex
-	seen []string
+	mu          sync.Mutex
+	seen        []string
+	clockOffset time.Duration
+}
+
+// SyncClock records how far the cloud's clock is ahead of this gateway's.
+// Command expiry is set by the cloud, and router clocks are often wrong.
+func (e *Executor) SyncClock(serverTime string) {
+	t, err := time.Parse(time.RFC3339Nano, serverTime)
+	if err != nil {
+		return
+	}
+	e.mu.Lock()
+	e.clockOffset = t.Sub(e.Now())
+	e.mu.Unlock()
+}
+
+func (e *Executor) cloudNow() time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.Now().Add(e.clockOffset)
 }
 
 func (e *Executor) alreadySeen(id string) bool {
@@ -124,7 +143,11 @@ func (e *Executor) Execute(ctx context.Context, c protocol.CommandEnvelope) (res
 	if e.alreadySeen(c.ID) {
 		return rejected("command was already received")
 	}
-	if exp, err := time.Parse(time.RFC3339Nano, c.ExpiresAt); err == nil && e.Now().After(exp) {
+	exp, err := time.Parse(time.RFC3339Nano, c.ExpiresAt)
+	if err != nil {
+		return rejected("command has no valid expiry time")
+	}
+	if e.cloudNow().After(exp) {
 		return rejected("command expired before it could run")
 	}
 	timeout := time.Duration(c.TimeoutSec) * time.Second

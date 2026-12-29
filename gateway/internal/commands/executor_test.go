@@ -120,3 +120,13 @@ func TestDiagnosticsReportRealOutcomes(t *testing.T) {
 		t.Fatalf("offline: %+v", bad)
 	}
 }
+
+func TestRefusesCommandsWithoutAValidExpiry(t *testing.T) {
+	for _, exp := range []string{"", "tomorrow"} {
+		c := env("agent.version", `{}`)
+		c.ExpiresAt = exp
+		if r := newExec(true).Execute(context.Background(), c); r.Status != "rejected" {
+			t.Errorf("expiry %q: status %s", exp, r.Status)
+		}
+	}
+}

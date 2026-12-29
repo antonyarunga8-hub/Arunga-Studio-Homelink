@@ -115,3 +115,24 @@ func TestRetryableClassification(t *testing.T) {
 		t.Fatal("path-like command id accepted")
 	}
 }
+
+func TestNeverFollowsRedirects(t *testing.T) {
+	reached := false
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	c, _ := New(srv.URL)
+	c.GatewayID = "abc"
+	c.SetPrivateKey(priv)
+	err := c.SendTelemetry(context.Background(), protocol.Telemetry{})
+	if err == nil || reached {
+		t.Fatalf("redirect followed: err=%v reached=%v", err, reached)
+	}
+	if !Retryable(err) {
+		t.Fatal("a captive-portal redirect must keep the report for later")
+	}
+}

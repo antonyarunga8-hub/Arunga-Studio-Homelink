@@ -24,7 +24,10 @@ import (
 	"github.com/antonyarunga8-hub/Arunga-Studio-Homelink/gateway/internal/transport"
 )
 
-const Version = "0.2.0"
+const Version = "0.3.0"
+
+// errInventory marks a failure to read the device list, as opposed to a failure to reach the cloud.
+var errInventory = errors.New("could not read the device list")
 
 // ErrRestart is returned by Run when an authorised agent.restart command was received.
 var ErrRestart = errors.New("restart requested")
@@ -34,7 +37,7 @@ type Sender interface {
 	Heartbeat(ctx context.Context, hb protocol.Heartbeat) (*protocol.HeartbeatResponse, error)
 	SendTelemetry(ctx context.Context, t protocol.Telemetry) error
 	SendRawTelemetry(ctx context.Context, body []byte) error
-	PollCommands(ctx context.Context) ([]protocol.CommandEnvelope, error)
+	PollCommands(ctx context.Context) (*protocol.CommandPollResponse, error)
 	SendCommandResult(ctx context.Context, id string, r protocol.CommandResult) error
 	RotateKey(ctx context.Context, newKey ed25519.PrivateKey) (*protocol.KeyRotateResponse, error)
 	SetPrivateKey(k ed25519.PrivateKey)
@@ -82,10 +85,15 @@ func (a *Agent) Capabilities() []string {
 }
 
 // Collect builds one telemetry report from the adapter and live diagnostics.
-func (a *Agent) Collect(ctx context.Context) (protocol.Telemetry, error) {
+// If the device list cannot be read the report still carries the internet
+// measurements and says the list is unavailable, so a fault in one router
+// file never makes a working gateway look offline.
+func (a *Agent) Collect(ctx context.Context) protocol.Telemetry {
 	devices, err := a.Adapter.Devices(ctx)
 	if err != nil {
-		return protocol.Telemetry{}, err
+		a.Log.Warn("device list unavailable; sending the report without it", "error", err)
+		unavailable := false
+		devices = protocol.Devices{Source: adapters.SourceFor(a.Adapter.Kind()), Available: &unavailable}
 	}
 	if devices.Items == nil {
 		devices.Items = []protocol.Device{}
@@ -95,7 +103,7 @@ func (a *Agent) Collect(ctx context.Context) (protocol.Telemetry, error) {
 		Gateway:    a.Adapter.GatewayStats(ctx),
 		Internet:   a.Diagnostics.Run(ctx),
 		Devices:    devices,
-	}, nil
+	}
 }
 
 func (a *Agent) heartbeat(ctx context.Context) (*protocol.HeartbeatResponse, error) {
@@ -110,12 +118,9 @@ func (a *Agent) heartbeat(ctx context.Context) (*protocol.HeartbeatResponse, err
 // sendTelemetry collects and sends a report; on a retryable failure the
 // report is buffered for later. Returns the device count.
 func (a *Agent) sendTelemetry(ctx context.Context) (int, error) {
-	t, err := a.Collect(ctx)
-	if err != nil {
-		return 0, err
-	}
-	err = a.Client.SendTelemetry(ctx, t)
-	if err != nil && a.Buffer != nil && transport.Retryable(err) {
+	t := a.Collect(ctx)
+	err := a.Client.SendTelemetry(ctx, t)
+	if err != nil && a.Buffer != nil && a.worthRetrying(err) {
 		if data, merr := json.Marshal(t); merr == nil {
 			if perr := a.Buffer.Push(data); perr != nil {
 				a.Log.Warn("could not buffer report", "error", perr)
@@ -128,11 +133,21 @@ func (a *Agent) sendTelemetry(ctx context.Context) (int, error) {
 	return len(t.Devices.Items), err
 }
 
+// worthRetrying also covers a rejected signature while a key rotation is
+// unsettled: the report is fine, only the key it was signed with is outdated.
+func (a *Agent) worthRetrying(err error) bool {
+	return transport.Retryable(err) || a.keyOutdated(err)
+}
+
+func (a *Agent) keyOutdated(err error) bool {
+	return a.Identity != nil && a.Identity.PendingKey != nil && transport.IsSignatureRejected(err)
+}
+
 func (a *Agent) drainBuffer(ctx context.Context) {
 	if a.Buffer == nil {
 		return
 	}
-	sent, err := a.Buffer.Drain(func(b []byte) error { return a.Client.SendRawTelemetry(ctx, b) }, transport.Retryable, 20)
+	sent, err := a.Buffer.Drain(func(b []byte) error { return a.Client.SendRawTelemetry(ctx, b) }, a.worthRetrying, 20)
 	if sent > 0 {
 		a.Log.Info("replayed buffered reports", "count", sent, "remaining", a.Buffer.Len())
 	}
@@ -149,7 +164,12 @@ func (a *Agent) ensureExecutor() *commands.Executor {
 			AgentVersion: Version,
 			Now:          a.Now,
 			Hooks: commands.Hooks{
-				Inventory: func(ctx context.Context) (int, error) { return a.sendTelemetry(ctx) },
+				Inventory: func(ctx context.Context) (int, error) {
+					if _, err := a.Adapter.Devices(ctx); err != nil {
+						return 0, errInventory
+					}
+					return a.sendTelemetry(ctx)
+				},
 				StatusRefresh: func(ctx context.Context) error {
 					_, err := a.heartbeat(ctx)
 					return err
@@ -169,12 +189,13 @@ func (a *Agent) ensureExecutor() *commands.Executor {
 
 // pollCommands fetches and executes allowlisted commands, reporting each result.
 func (a *Agent) pollCommands(ctx context.Context) error {
-	items, err := a.Client.PollCommands(ctx)
+	poll, err := a.Client.PollCommands(ctx)
 	if err != nil {
 		return err
 	}
 	ex := a.ensureExecutor()
-	for _, c := range items {
+	ex.SyncClock(poll.ServerTime)
+	for _, c := range poll.Items {
 		a.Log.Info("command received", "id", c.ID, "type", c.Type)
 		res := ex.Execute(ctx, c)
 		var sendErr error
@@ -194,12 +215,14 @@ func (a *Agent) pollCommands(ctx context.Context) error {
 	return nil
 }
 
-// RecoverRotation resolves a key rotation interrupted by power loss: whichever
-// key the cloud accepts becomes current.
+// RecoverRotation resolves a key rotation interrupted by power loss or by a
+// lost response: whichever key the cloud accepts becomes current.
 func (a *Agent) RecoverRotation(ctx context.Context) error {
 	if a.Identity == nil || a.Identity.PendingKey == nil {
 		return nil
 	}
+	// Test the stored key explicitly; the client may already be using the new one.
+	a.Client.SetPrivateKey(a.Identity.PrivateKey)
 	_, err := a.heartbeat(ctx)
 	if err == nil {
 		a.Log.Info("cloud still uses the previous key; discarding unconfirmed rotation")
@@ -221,6 +244,13 @@ func (a *Agent) maybeRotateKey(ctx context.Context) {
 	if a.Identity == nil || a.Identity.Record == nil || a.RotateKeyAfter <= 0 {
 		return
 	}
+	// Never overwrite a pending key: it may be the only one the cloud accepts.
+	if a.Identity.PendingKey != nil {
+		if err := a.RecoverRotation(ctx); err != nil {
+			a.Log.Warn("key rotation still unsettled", "error", err)
+		}
+		return
+	}
 	created := a.Identity.Record.KeyCreatedAt
 	if created.IsZero() || a.Now().Sub(created) < a.RotateKeyAfter {
 		return
@@ -232,6 +262,11 @@ func (a *Agent) maybeRotateKey(ctx context.Context) {
 
 // RotateKey generates a new device key, registers it and switches to it.
 func (a *Agent) RotateKey(ctx context.Context) error {
+	if a.Identity.PendingKey != nil {
+		if err := a.RecoverRotation(ctx); err != nil {
+			return err
+		}
+	}
 	newKey, err := a.Identity.BeginRotation()
 	if err != nil {
 		return err
@@ -244,10 +279,12 @@ func (a *Agent) RotateKey(ctx context.Context) error {
 		// On a retryable error the pending key is kept; RecoverRotation settles it.
 		return err
 	}
+	// The cloud has switched, so use the new key even if saving it fails; the
+	// pending file stays and is settled on the next start.
+	a.Client.SetPrivateKey(newKey)
 	if err := a.Identity.CommitRotation(); err != nil {
 		return err
 	}
-	a.Client.SetPrivateKey(newKey)
 	a.Log.Info("device key rotated", "fingerprint", resp.KeyFingerprint)
 	return nil
 }
@@ -301,7 +338,7 @@ func (a *Agent) Run(ctx context.Context) error {
 				nextHeartbeat = now.Add(a.HeartbeatInterval) // telemetry also refreshes last-seen
 				a.drainBuffer(ctx)
 				a.maybeRotateKey(ctx)
-			} else if !transport.Retryable(err) && !errors.Is(err, transport.ErrRevoked) {
+			} else if !a.worthRetrying(err) && !errors.Is(err, transport.ErrRevoked) {
 				// The server rejected this report; try again next interval rather than hammering.
 				a.Log.Error("telemetry rejected by server", "error", err)
 				nextTelemetry = now.Add(a.TelemetryInterval)
@@ -322,6 +359,12 @@ func (a *Agent) Run(ctx context.Context) error {
 					nextCommands = now
 				}
 			}
+		}
+
+		if a.keyOutdated(err) {
+			// The answer to our last rotation was lost: the cloud has the new key.
+			a.Log.Warn("signature rejected during a key rotation; settling which key is current")
+			err = a.RecoverRotation(ctx)
 		}
 
 		if errors.Is(err, transport.ErrRevoked) {
