@@ -118,8 +118,18 @@ try {
   });
   check(5, 'agent enrolls with the code', enroll.code === 0, enroll.out.trim().split('\n').pop());
   const fresh = generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64');
-  r = await call('POST', '/gateway-api/v1/enroll', { body: { enrollmentCode: code, publicKey: fresh, kind: 'development', agentVersion: '0.2.0', platform: 'test', capabilities: [] } });
+  r = await call('POST', '/gateway-api/v1/enroll', { body: { enrollmentCode: code, publicKey: fresh, kind: 'development', agentVersion: '0.3.0', platform: 'test', capabilities: [] } });
   check(5, 'pairing code cannot be reused (well-formed request, fresh key)', r.status >= 400 && r.status < 500 && r.status !== 400, `status ${r.status} ${r.json?.error?.code}`);
+
+  // J5 key rotation with the real agent
+  const rotate = await new Promise((resolve) => {
+    const p = spawn(agentExe, ['rotate-key', '--state', stateDir]);
+    let out = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (out += d));
+    p.on('close', (c) => resolve({ code: c, out }));
+  });
+  check(5, 'agent rotates its device key (later requests use the new key)', rotate.code === 0, rotate.out.trim().split('\n').pop());
 
   let agentLog = '';
   let agentExit = null;
@@ -155,6 +165,15 @@ try {
   r = await call('GET', `${H}/devices`, { token: member });
   const masked = (r.json?.items ?? []).find((d) => d.id === dev.id);
   check(8, 'member sees masked MAC', masked && masked.macMasked === true && dev.macMasked === false && masked.mac !== dev.mac, `${masked?.mac}`);
+
+  check(8, 'a fresh list confirms presence', devices.every((d) => d.presence === (d.online ? 'online' : 'offline')));
+  const gone = devices[devices.length - 1];
+  r = await call('DELETE', `${H}/devices/${gone.id}`, { token: member });
+  check(8, 'member cannot remove a device (403)', r.status === 403, `status ${r.status}`);
+  r = await call('DELETE', `${H}/devices/${gone.id}`, { token: owner });
+  check(8, 'owner removes a device', r.status === 204, `status ${r.status}`);
+  r = await call('GET', `${H}/devices/${gone.id}`, { token: owner });
+  check(8, 'removed device is gone (404)', r.status === 404, `status ${r.status}`);
 
   // J9 run diagnostics
   r = await call('POST', `${H}/gateways/${gw.id}/commands`, { token: member, body: { type: 'diagnostics.run', params: { checks: ['dns', 'internet', 'latency', 'gateway'] } }, headers: { 'Idempotency-Key': `diag-${stamp}` } });
@@ -193,6 +212,11 @@ try {
     return ['succeeded', 'failed', 'rejected'].includes(c.json?.status) ? c.json : null;
   }, 90_000);
   check(11, 'owner runs agent.version', ver?.status === 'succeeded', ver ? JSON.stringify(ver.result) : 'no result');
+
+  r = await call('GET', `${H}/audit?limit=5`, { token: owner });
+  const older = await call('GET', `${H}/audit?limit=5&before=${encodeURIComponent(r.json?.nextBefore ?? '')}`, { token: owner });
+  const firstIds = new Set((r.json?.items ?? []).map((e) => e.id));
+  check(11, 'activity log pages without repeats', older.status === 200 && older.json.items.length > 0 && older.json.items.every((e) => !firstIds.has(e.id)), `${firstIds.size} + ${older.json?.items?.length}`);
 
   // J12 revoke gateway
   r = await call('DELETE', `${H}/gateways/${gw.id}`, { token: member });

@@ -8,7 +8,7 @@ import {
   type NotificationPreferences,
   type NotificationType,
 } from '@homelink/contracts';
-import { Badge, Button, EmptyState, ErrorState, InlineError, LoadingState, PageHeader, Section, Select, cx } from '../components/ui';
+import { Badge, Button, EmptyState, ErrorState, InlineError, LoadMore, LoadingState, PageHeader, Section, Select, cx } from '../components/ui';
 import { dateTime, relativeTime } from '../lib/format';
 import { useCurrentHousehold } from '../lib/household';
 import { useMarkAllRead, useMarkNotificationRead, useNotificationPrefs, useNotifications, useSaveNotificationPrefs } from '../lib/queries';
@@ -88,7 +88,7 @@ export function NotificationsPage() {
   const markAll = useMarkAllRead();
 
   if (list.isPending) return <LoadingState label="Loading notifications" />;
-  if (list.isError) return <ErrorState error={list.error} onRetry={() => void list.refetch()} />;
+  if (list.isLoadingError) return <ErrorState error={list.error} onRetry={() => void list.refetch()} />;
 
   return (
     <>
@@ -100,7 +100,7 @@ export function NotificationsPage() {
             <Button variant="ghost" aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)}>
               {unreadOnly ? 'Show all' : 'Unread only'}
             </Button>
-            {list.data.unread > 0 && (
+            {list.data.first.unread > 0 && (
               <Button variant="ghost" busy={markAll.isPending} onClick={() => markAll.mutate(householdId)}>
                 Mark all read
               </Button>
@@ -144,6 +144,7 @@ export function NotificationsPage() {
                 </li>
               ))}
             </ol>
+            <LoadMore list={list} />
           </Section>
         )}
         <Section eyebrow="Preferences" title="Alerts for this household">

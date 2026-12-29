@@ -17,7 +17,7 @@ import type {
   TroubleshootReport,
   UserDto,
 } from '@homelink/contracts';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import type {
   AuditEventDto,
   CreateHouseholdInput,
@@ -33,6 +33,33 @@ import { api } from './api';
 
 const base = (hid: string) => `/api/v1/home-link/households/${encodeURIComponent(hid)}`;
 const LIVE = 30_000; // refresh live views every 30 s; telemetry arrives every 60 s
+
+interface Page<T> {
+  items: T[];
+  nextBefore: string | null;
+}
+
+/**
+ * A newest-first list with "load older". `data.items` holds every loaded page
+ * and `data.first` the first response (for totals sent alongside the list).
+ */
+function usePaged<T, P extends Page<T> = Page<T>>(
+  queryKey: unknown[],
+  path: string,
+  opts: { enabled?: boolean; refetchInterval?: number | ((items: T[]) => number) } = {},
+) {
+  const { enabled, refetchInterval } = opts;
+  return useInfiniteQuery({
+    queryKey,
+    enabled,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => api<P>(pageParam ? `${path}&before=${encodeURIComponent(pageParam)}` : path),
+    getNextPageParam: (last) => last.nextBefore ?? undefined,
+    select: (d: InfiniteData<P, string | null>) => ({ items: d.pages.flatMap((p) => p.items), first: d.pages[0]! }),
+    refetchInterval:
+      typeof refetchInterval === 'function' ? (q) => refetchInterval(q.state.data?.pages.flatMap((p) => p.items) ?? []) : refetchInterval,
+  });
+}
 
 export const useHouseholds = () =>
   useQuery({ queryKey: ['households'], queryFn: () => api<{ items: HouseholdDto[] }>('/api/v1/home-link/households').then((r) => r.items) });
@@ -67,6 +94,17 @@ export function useUpdateDevice(hid: string) {
   });
 }
 
+export function useRemoveDevice(hid: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`${base(hid)}/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['devices', hid] });
+      void qc.invalidateQueries({ queryKey: ['overview', hid] });
+    },
+  });
+}
+
 export const useGateways = (hid: string) =>
   useQuery({ queryKey: ['gateways', hid], queryFn: () => api<{ items: GatewayDto[] }>(`${base(hid)}/gateways`).then((r) => r.items), refetchInterval: LIVE });
 
@@ -88,7 +126,7 @@ export function useRevokeGateway(hid: string) {
 }
 
 export const useAudit = (hid: string, enabled = true) =>
-  useQuery({ queryKey: ['audit', hid], enabled, queryFn: () => api<{ items: AuditEventDto[] }>(`${base(hid)}/audit?limit=100`).then((r) => r.items) });
+  usePaged<AuditEventDto>(['audit', hid], `${base(hid)}/audit?limit=50`, { enabled });
 
 /* ---------- Household management ---------- */
 
@@ -182,11 +220,7 @@ export const useNetworkSummary = (hid: string, hours = 24) =>
   });
 
 export const useIncidents = (hid: string) =>
-  useQuery({
-    queryKey: ['incidents', hid],
-    queryFn: () => api<{ items: IncidentDto[] }>(`${base(hid)}/incidents?limit=50`).then((r) => r.items),
-    refetchInterval: LIVE,
-  });
+  usePaged<IncidentDto>(['incidents', hid], `${base(hid)}/incidents?limit=25`, { refetchInterval: LIVE });
 
 export const useTroubleshoot = (hid: string) =>
   useQuery({
@@ -214,15 +248,12 @@ export function useRenameGateway(hid: string) {
 /* ---------- Commands ---------- */
 
 export const useCommands = (hid: string, gatewayId?: string) =>
-  useQuery({
-    queryKey: ['commands', hid, gatewayId ?? 'all'],
-    queryFn: () =>
-      api<{ items: CommandDto[] }>(`${base(hid)}/commands?limit=25${gatewayId ? `&gatewayId=${encodeURIComponent(gatewayId)}` : ''}`).then(
-        (r) => r.items,
-      ),
+  usePaged<CommandDto>(
+    ['commands', hid, gatewayId ?? 'all'],
+    `${base(hid)}/commands?limit=25${gatewayId ? `&gatewayId=${encodeURIComponent(gatewayId)}` : ''}`,
     // Poll faster while something is in flight.
-    refetchInterval: (q) => (q.state.data?.some((c) => c.status === 'queued' || c.status === 'delivered') ? 3000 : LIVE),
-  });
+    { refetchInterval: (items) => (items.some((c) => c.status === 'queued' || c.status === 'delivered') ? 3000 : LIVE) },
+  );
 
 export function useQueueCommand(hid: string) {
   const qc = useQueryClient();
@@ -248,14 +279,11 @@ export function useCancelCommand(hid: string) {
 /* ---------- Notifications ---------- */
 
 export const useNotifications = (householdId?: string, unreadOnly = false) =>
-  useQuery({
-    queryKey: ['notifications', householdId ?? 'all', unreadOnly],
-    queryFn: () =>
-      api<{ items: NotificationDto[]; unread: number }>(
-        `/api/v1/home-link/notifications?limit=50${householdId ? `&householdId=${householdId}` : ''}${unreadOnly ? '&unread=true' : ''}`,
-      ),
-    refetchInterval: 60_000,
-  });
+  usePaged<NotificationDto, Page<NotificationDto> & { unread: number }>(
+    ['notifications', householdId ?? 'all', unreadOnly],
+    `/api/v1/home-link/notifications?limit=30${householdId ? `&householdId=${encodeURIComponent(householdId)}` : ''}${unreadOnly ? '&unread=true' : ''}`,
+    { refetchInterval: 60_000 },
+  );
 
 export function useMarkNotificationRead() {
   const qc = useQueryClient();
@@ -323,25 +351,17 @@ export interface AdminAuditItem {
 export const useAdminOverview = (enabled: boolean) =>
   useQuery({ queryKey: ['admin', 'overview'], enabled, queryFn: () => api<AdminOverview>('/api/v1/admin/overview'), refetchInterval: 30_000 });
 export const useAdminUsers = (q: string, enabled: boolean) =>
-  useQuery({
-    queryKey: ['admin', 'users', q],
-    enabled,
-    queryFn: () => api<{ items: AdminUserDto[] }>(`/api/v1/admin/users?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`).then((r) => r.items),
-  });
+  usePaged<AdminUserDto>(['admin', 'users', q], `/api/v1/admin/users?limit=50${q ? `&q=${encodeURIComponent(q)}` : ''}`, { enabled });
 export const useAdminHouseholds = (enabled: boolean) =>
-  useQuery({ queryKey: ['admin', 'households'], enabled, queryFn: () => api<{ items: AdminHouseholdDto[] }>('/api/v1/admin/households?limit=50').then((r) => r.items) });
+  usePaged<AdminHouseholdDto>(['admin', 'households'], '/api/v1/admin/households?limit=50', { enabled });
 export const useAdminGateways = (enabled: boolean) =>
-  useQuery({
-    queryKey: ['admin', 'gateways'],
-    enabled,
-    queryFn: () => api<{ items: AdminGatewayDto[]; versions: { version: string | null; count: number }[] }>('/api/v1/admin/gateways?limit=50'),
-  });
+  usePaged<AdminGatewayDto, Page<AdminGatewayDto> & { versions: { version: string | null; count: number }[] }>(
+    ['admin', 'gateways'],
+    '/api/v1/admin/gateways?limit=50',
+    { enabled },
+  );
 export const useAdminAudit = (category: 'security' | 'admin' | 'all', enabled: boolean) =>
-  useQuery({
-    queryKey: ['admin', 'audit', category],
-    enabled,
-    queryFn: () => api<{ items: AdminAuditItem[] }>(`/api/v1/admin/audit?limit=50&category=${category}`).then((r) => r.items),
-  });
+  usePaged<AdminAuditItem>(['admin', 'audit', category], `/api/v1/admin/audit?limit=50&category=${category}`, { enabled });
 export function useAdminSetUserStatus() {
   const qc = useQueryClient();
   return useMutation({

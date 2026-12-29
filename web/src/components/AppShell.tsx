@@ -42,7 +42,7 @@ export function AppShell() {
   const { theme, toggle } = useTheme();
   const navigate = useNavigate();
   const current = households.data?.find((h) => h.id === householdId);
-  const unread = useNotifications(householdId, true).data?.unread ?? 0;
+  const unread = useNotifications(householdId, true).data?.first.unread ?? 0;
   const nav = NAV.filter((n) => !n.needs || current?.permissions.includes(n.needs));
 
   return (

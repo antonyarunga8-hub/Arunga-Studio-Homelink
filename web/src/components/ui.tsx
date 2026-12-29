@@ -147,6 +147,23 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   );
 }
 
+/** "Load older" for lists that arrive in pages. */
+export function LoadMore({ list }: { list: { hasNextPage: boolean; isFetchingNextPage: boolean; isFetchNextPageError: boolean; fetchNextPage: () => unknown } }) {
+  if (!list.hasNextPage) return null;
+  return (
+    <div className="mt-4 flex flex-col items-center gap-2">
+      {list.isFetchNextPageError && (
+        <p role="alert" className="text-sm text-bad">
+          Could not load older entries.
+        </p>
+      )}
+      <Button variant="ghost" busy={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+        Load older
+      </Button>
+    </div>
+  );
+}
+
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <Glass className="flex flex-col items-start gap-3 p-8">

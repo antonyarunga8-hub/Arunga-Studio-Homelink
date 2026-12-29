@@ -6,7 +6,7 @@
 
 | Piece | Host | Notes |
 | --- | --- | --- |
-| Web (`web/dist`) | Firebase Hosting (Spark) | SPA rewrite `** → /index.html`; set CSP and security headers in `firebase.json` |
+| Web (`web/dist`) | Firebase Hosting (Spark) | SPA rewrite, CSP and security headers are in [`firebase.json`](../firebase.json) (not deployed). `connect-src` allows any `https:` origin because the API host is not chosen yet; narrow it to that host before release |
 | API (`server/dist`) | Render Free web service | Build `npm ci && npm run build -w server`; start `npm start -w server`; health check `/health/ready` |
 | Database | MongoDB Atlas M0 | Replica set (transactions work); restrict network access; dedicated DB user with readWrite on the Home Link database only |
 | Identity | Firebase Auth (optional) | `AUTH_PROVIDER=firebase`, service account through Render secret files |
@@ -14,7 +14,7 @@
 ## Steps (when approved)
 1. Create the Atlas database user and connection string; store as `MONGODB_URI` in Render.
 2. Generate `JWT_ACCESS_SECRET` and `DEVICE_ID_PEPPER` (48 random bytes each) in Render's secret store.
-3. Set `NODE_ENV=production`, `CORS_ORIGINS=<firebase hosting origin>`, `COOKIE_SAMESITE=none`, `ALLOW_DEV_GATEWAYS=false`, `TRUST_PROXY=1`, `APP_BASE_URL=<web origin>`, `LATEST_AGENT_VERSION=0.2.0`. Full list: [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md).
+3. Set `NODE_ENV=production`, `CORS_ORIGINS=<firebase hosting origin>`, `COOKIE_SAMESITE=none`, `ALLOW_DEV_GATEWAYS=false`, `TRUST_PROXY=1`, `APP_BASE_URL=<web origin>`, `LATEST_AGENT_VERSION=0.3.0`. Full list: [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md).
 4. Deploy the API; confirm `GET /health/ready` returns `{"status":"ok","database":"up"}`.
 5. Build web with `VITE_API_BASE_URL=<render URL>`; deploy to Firebase Hosting.
 6. Smoke test: register → household → pairing code; enroll a Linux or OpenWrt agent against the HTTPS URL; run diagnostics from the app.

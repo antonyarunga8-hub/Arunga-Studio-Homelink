@@ -120,6 +120,9 @@ export function OverviewPage() {
             <p className="num mt-2 text-4xl font-semibold tracking-tight">
               {o.devices.online}
               <span className="text-lg font-medium text-muted"> / {o.devices.total} online</span>
+              {o.devices.unknown > 0 && (
+                <span className="mt-1 block text-xs font-normal text-muted">{o.devices.unknown} not confirmed: no recent device list from the gateway.</span>
+              )}
             </p>
             <Link to="devices" className="mt-3 inline-block text-sm font-medium text-accent underline-offset-4 hover:underline">
               Explore devices

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { IncidentDto } from '@homelink/contracts';
 import { LatencyChart } from '../components/LatencyChart';
-import { Badge, EmptyState, ErrorState, LoadingState, PageHeader, PermissionDenied, Section, cx } from '../components/ui';
+import { Badge, EmptyState, ErrorState, LoadMore, LoadingState, PageHeader, PermissionDenied, Section, cx } from '../components/ui';
 import { dateTime, duration, ms, relativeTime } from '../lib/format';
 import { useCurrentHousehold } from '../lib/household';
 import { useGateways, useIncidents, useNetworkSummary, useTelemetry } from '../lib/queries';
@@ -101,13 +101,13 @@ export function NetworkPage() {
       <Section className="mt-4" eyebrow="Incidents" title="Outages and degradations">
         {incidents.isPending ? (
           <p className="text-sm text-muted">Loading…</p>
-        ) : incidents.isError ? (
+        ) : incidents.isLoadingError ? (
           <p className="text-sm text-bad">Could not load incidents.</p>
-        ) : incidents.data.length === 0 ? (
+        ) : incidents.data.items.length === 0 ? (
           <p className="text-sm text-muted">No incidents recorded. Incidents are kept for 180 days.</p>
         ) : (
           <ol className="divide-y divide-line/10">
-            {incidents.data.map((i) => (
+            {incidents.data.items.map((i) => (
               <li key={i.id} className="grid gap-1 py-3 md:grid-cols-[1fr_auto] md:items-center">
                 <div>
                   <p className="flex flex-wrap items-center gap-2 font-medium">
@@ -129,6 +129,7 @@ export function NetworkPage() {
             ))}
           </ol>
         )}
+        <LoadMore list={incidents} />
       </Section>
     </>
   );

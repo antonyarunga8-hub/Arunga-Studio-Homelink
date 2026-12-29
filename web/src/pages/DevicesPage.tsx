@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { DEVICE_CATEGORIES, type DeviceDto } from '@homelink/contracts';
-import { Badge, Button, EmptyState, ErrorState, Glass, LoadingState, PageHeader, StatusDot, cx } from '../components/ui';
+import { Badge, Button, Dialog, EmptyState, ErrorState, Glass, LoadingState, PageHeader, StatusDot, cx } from '../components/ui';
 import { CATEGORY_LABELS, dateTime, relativeTime } from '../lib/format';
-import { useDevice, useDevices, useHouseholds, useUpdateDevice } from '../lib/queries';
+import { useDevice, useDevices, useHouseholds, useRemoveDevice, useUpdateDevice } from '../lib/queries';
+
+const PRESENCE_TEXT = { online: 'Online', offline: 'Offline', unknown: 'Not confirmed' } as const;
+const PRESENCE_TONE = { online: 'ok', offline: 'neutral', unknown: 'warn' } as const;
 
 type Filter = 'all' | 'online' | 'offline' | 'unnamed';
 
@@ -29,8 +32,8 @@ export function DevicesPage() {
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (devices.data ?? []).filter((d) => {
-      if (filter === 'online' && !d.online) return false;
-      if (filter === 'offline' && d.online) return false;
+      if (filter === 'online' && d.presence !== 'online') return false;
+      if (filter === 'offline' && d.presence !== 'offline') return false;
       if (filter === 'unnamed' && d.label) return false;
       if (!q) return true;
       return [d.displayName, d.hostname, d.ipv4, d.group, d.ownerLabel, d.macMasked ? null : d.mac].some((v) => v?.toLowerCase().includes(q));
@@ -40,12 +43,23 @@ export function DevicesPage() {
   if (devices.isPending) return <LoadingState label="Loading devices" />;
   if (devices.isError) return <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />;
 
-  const active = list.find((d) => d.id === selected) ?? null;
+  const active = devices.data.find((d) => d.id === selected) ?? null;
+  const unconfirmed = devices.data.some((d) => d.presence === 'unknown');
   const simulated = devices.data.some((d) => d.source === 'simulated');
 
   return (
     <>
       <PageHeader eyebrow={household?.name} title="Connected devices" actions={simulated ? <Badge tone="warn">Simulated development data</Badge> : undefined} />
+      {unconfirmed && (
+        <div role="status" className="mb-4 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
+          Some devices are not confirmed: their gateway has not sent a recent device list, so Home Link cannot say whether they are connected.
+        </div>
+      )}
+      {selected && !active && (
+        <p role="status" className="mb-4 rounded-xl border border-line/15 px-4 py-3 text-sm text-muted">
+          That device is no longer in your list. It may have been removed or made private.
+        </p>
+      )}
       {devices.data.length === 0 ? (
         <EmptyState title="No devices observed yet">Devices appear here once a paired gateway reports them.</EmptyState>
       ) : (
@@ -88,7 +102,7 @@ export function DevicesPage() {
                         selected === d.id && 'bg-accent/10',
                       )}
                     >
-                      <StatusDot tone={d.online ? 'ok' : 'neutral'} label={d.online ? 'Online' : 'Offline'} />
+                      <StatusDot tone={PRESENCE_TONE[d.presence]} label={PRESENCE_TEXT[d.presence]} />
                       <span className="min-w-0">
                         <span className="flex items-center gap-2 truncate font-medium">
                           {d.displayName}
@@ -110,7 +124,7 @@ export function DevicesPage() {
               {list.length === 0 && <li className="py-6 text-center text-sm text-muted">No devices match.</li>}
             </ul>
           </Glass>
-          {active ? <DeviceDetail key={active.id} device={active} householdId={householdId} canEdit={canEdit} canRestrict={canSeeIds} /> : (
+          {active ? <DeviceDetail key={active.id} device={active} householdId={householdId} canEdit={canEdit} canRestrict={canSeeIds} onRemoved={() => setParams({}, { replace: true })} /> : (
             <Glass className="hidden p-6 text-sm text-muted xl:block">Select a device to see its details.</Glass>
           )}
         </div>
@@ -125,7 +139,29 @@ const IDENTITY_TEXT: Record<DeviceDto['identity'], string> = {
   discovered: 'Only what the router reported. Home Link does not guess who owns it.',
 };
 
-function DeviceDetail({ device, householdId, canEdit, canRestrict }: { device: DeviceDto; householdId: string; canEdit: boolean; canRestrict: boolean }) {
+function DeviceDetail({
+  device,
+  householdId,
+  canEdit,
+  canRestrict,
+  onRemoved,
+}: {
+  device: DeviceDto;
+  householdId: string;
+  canEdit: boolean;
+  canRestrict: boolean;
+  onRemoved: () => void;
+}) {
+  const remove = useRemoveDevice(householdId);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // On narrow screens the details sit below the list: bring them into view.
+  useEffect(() => {
+    if (window.matchMedia?.('(max-width: 1279px)').matches) {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView?.({ block: 'center' });
+    }
+  }, []);
   const update = useUpdateDevice(householdId);
   const detail = useDevice(householdId, device.id);
   const [label, setLabel] = useState(device.label ?? '');
@@ -143,12 +179,12 @@ function DeviceDetail({ device, householdId, canEdit, canRestrict }: { device: D
   return (
     <Glass className="p-6" aria-labelledby="device-title">
       <p className="eyebrow">Device</p>
-      <h2 id="device-title" className="mt-1 text-xl font-semibold tracking-tight">
+      <h2 id="device-title" ref={heading} tabIndex={-1} className="outline-none mt-1 text-xl font-semibold tracking-tight">
         {device.displayName}
       </h2>
       <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
         <dt className="text-muted">Status</dt>
-        <dd>{device.online ? 'Online now' : `Offline · last seen ${relativeTime(device.lastSeenAt)}`}</dd>
+        <dd>{device.presence === 'online' ? 'Online now' : `${PRESENCE_TEXT[device.presence]} · last seen ${relativeTime(device.lastSeenAt)}`}</dd>
         <dt className="text-muted">Reported hostname</dt>
         <dd className="break-all">{device.hostname ?? 'Not reported'}</dd>
         <dt className="text-muted">IPv4</dt>
@@ -275,7 +311,34 @@ function DeviceDetail({ device, householdId, canEdit, canRestrict }: { device: D
           <Button type="submit" disabled={!dirty} busy={update.isPending}>
             Save changes
           </Button>
+          <Button type="button" variant="danger" onClick={() => setConfirmRemove(true)}>
+            Remove from list
+          </Button>
         </form>
+      )}
+      {confirmRemove && (
+        <Dialog
+          title={`Remove ${device.displayName}?`}
+          onClose={() => setConfirmRemove(false)}
+          actions={
+            <>
+              <Button variant="ghost" onClick={() => setConfirmRemove(false)} autoFocus>
+                Cancel
+              </Button>
+              <Button variant="danger" busy={remove.isPending} onClick={() => remove.mutate(device.id, { onSuccess: onRemoved })}>
+                Remove device
+              </Button>
+            </>
+          }
+        >
+          This deletes its name, settings and connection history from Home Link. It does not disconnect or block the device: if it is still on
+          your network it will appear again as a new device.
+          {remove.isError && (
+            <p role="alert" className="mt-3 text-bad">
+              {remove.error.message}
+            </p>
+          )}
+        </Dialog>
       )}
     </Glass>
   );

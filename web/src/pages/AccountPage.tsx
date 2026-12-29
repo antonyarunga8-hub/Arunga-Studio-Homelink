@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { passwordSchema, type AuthResponse } from '@homelink/contracts';
-import { api, setAccessToken } from '../lib/api';
+import { api, setSession } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { dateTime, relativeTime } from '../lib/format';
 import { useRevokeSession, useSessions } from '../lib/queries';
@@ -100,7 +100,7 @@ function ChangePassword() {
           setDone(false);
           try {
             const r = await api<AuthResponse>('/api/v1/auth/password/change', { method: 'POST', json: { currentPassword: v.currentPassword, newPassword: v.newPassword } });
-            setAccessToken(r.accessToken);
+            setSession(r);
             reset();
             setDone(true);
           } catch (err) {

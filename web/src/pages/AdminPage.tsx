@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { AdminUserDto } from '@homelink/contracts';
 import { Wordmark } from '../components/Logo';
-import { Badge, Button, ButtonLink, Dialog, EmptyState, ErrorState, InlineError, Input, LoadingState, Section, cx } from '../components/ui';
+import { Badge, Button, ButtonLink, Dialog, EmptyState, ErrorState, InlineError, Input, LoadMore, LoadingState, Section, cx } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { dateTime, duration, relativeTime } from '../lib/format';
 import {
@@ -138,9 +138,9 @@ function Users({ isAdmin }: { isAdmin: boolean }) {
       </form>
       {users.isPending ? (
         <p className="text-sm text-muted">Loading…</p>
-      ) : users.isError ? (
+      ) : users.isLoadingError ? (
         <InlineError error={users.error} />
-      ) : users.data.length === 0 ? (
+      ) : users.data.items.length === 0 ? (
         <p className="text-sm text-muted">No users found.</p>
       ) : (
         <div className="overflow-x-auto">
@@ -156,7 +156,7 @@ function Users({ isAdmin }: { isAdmin: boolean }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-line/10">
-              {users.data.map((u) => (
+              {users.data.items.map((u) => (
                 <tr key={u.id}>
                   <td className="py-2.5">
                     <span className="block font-medium">{u.displayName}</span>
@@ -193,6 +193,7 @@ function Users({ isAdmin }: { isAdmin: boolean }) {
           </table>
         </div>
       )}
+      <LoadMore list={users} />
       {target && (
         <Dialog
           title={`${target.status === 'active' ? 'Disable' : 'Re-enable'} ${target.email}?`}
@@ -234,11 +235,11 @@ function Households() {
       <p className="mb-4 text-sm text-muted">Household names and counts only. Platform staff cannot see devices, telemetry or members' network data.</p>
       {h.isPending ? (
         <p className="text-sm text-muted">Loading…</p>
-      ) : h.isError ? (
+      ) : h.isLoadingError ? (
         <InlineError error={h.error} />
       ) : (
         <ul className="divide-y divide-line/10 text-sm">
-          {h.data.map((x) => (
+          {h.data.items.map((x) => (
             <li key={x.id} className="flex flex-wrap justify-between gap-2 py-2.5">
               <span>
                 <span className="font-medium">{x.name}</span> {x.status === 'deleted' && <Badge tone="bad">deleted</Badge>}
@@ -250,6 +251,7 @@ function Households() {
           ))}
         </ul>
       )}
+      <LoadMore list={h} />
     </Section>
   );
 }
@@ -260,12 +262,12 @@ function Gateways() {
     <Section title="Gateways" eyebrow="Fleet health">
       {g.isPending ? (
         <p className="text-sm text-muted">Loading…</p>
-      ) : g.isError ? (
+      ) : g.isLoadingError ? (
         <InlineError error={g.error} />
       ) : (
         <>
           <div className="mb-4 flex flex-wrap gap-2">
-            {g.data.versions.map((v) => (
+            {g.data.first.versions.map((v) => (
               <Badge key={v.version ?? 'unknown'}>
                 agent {v.version ?? 'unknown'}: {v.count}
               </Badge>
@@ -286,6 +288,7 @@ function Gateways() {
               </li>
             ))}
           </ul>
+          <LoadMore list={g} />
         </>
       )}
     </Section>
@@ -311,13 +314,13 @@ function Audit() {
       <p className="mb-3 text-xs text-muted">Household actions show the actor type only; details are visible for platform actions.</p>
       {a.isPending ? (
         <p className="text-sm text-muted">Loading…</p>
-      ) : a.isError ? (
+      ) : a.isLoadingError ? (
         <InlineError error={a.error} />
-      ) : a.data.length === 0 ? (
+      ) : a.data.items.length === 0 ? (
         <p className="text-sm text-muted">No events.</p>
       ) : (
         <ol className="divide-y divide-line/10 text-sm">
-          {a.data.map((e) => (
+          {a.data.items.map((e) => (
             <li key={e.id} className="grid gap-1 py-2.5 md:grid-cols-[1fr_auto]">
               <span>
                 <span className="font-mono text-xs">{e.action}</span> <span className="text-muted">by {e.actorLabel}</span>
@@ -334,6 +337,7 @@ function Audit() {
           ))}
         </ol>
       )}
+      <LoadMore list={a} />
     </Section>
   );
 }

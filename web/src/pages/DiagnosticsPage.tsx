@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DIAGNOSTIC_CHECKS, type CommandDto, type DiagnosticCheck, type TroubleshootFinding } from '@homelink/contracts';
-import { Badge, Button, EmptyState, ErrorState, InlineError, Input, LoadingState, PageHeader, PermissionDenied, Section, Select } from '../components/ui';
+import { Badge, Button, EmptyState, ErrorState, InlineError, Input, LoadMore, LoadingState, PageHeader, PermissionDenied, Section, Select } from '../components/ui';
 import { dateTime, ms, relativeTime } from '../lib/format';
 import { useCurrentHousehold } from '../lib/household';
 import { useCancelCommand, useCommands, useGateways, useQueueCommand, useTroubleshoot } from '../lib/queries';
@@ -70,11 +70,12 @@ export function CommandHistory({ householdId, gatewayId, canRun }: { householdId
   const commands = useCommands(householdId, gatewayId);
   const cancel = useCancelCommand(householdId);
   if (commands.isPending) return <p className="text-sm text-muted">Loading…</p>;
-  if (commands.isError) return <InlineError error={commands.error} />;
-  if (commands.data.length === 0) return <p className="text-sm text-muted">No diagnostics or commands yet.</p>;
+  if (commands.isLoadingError) return <InlineError error={commands.error} />;
+  if (commands.data.items.length === 0) return <p className="text-sm text-muted">No diagnostics or commands yet.</p>;
   return (
+    <>
     <ol className="divide-y divide-line/10" aria-live="polite">
-      {commands.data.map((c) => {
+      {commands.data.items.map((c) => {
         const st = STATUS_TEXT[c.status];
         const open = c.status === 'queued' || c.status === 'delivered';
         return (
@@ -102,6 +103,8 @@ export function CommandHistory({ householdId, gatewayId, canRun }: { householdId
         );
       })}
     </ol>
+    <LoadMore list={commands} />
+    </>
   );
 }
 
