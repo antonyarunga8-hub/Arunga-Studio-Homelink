@@ -98,6 +98,10 @@ export function LatencyChart({ points }: { points: TelemetryPointDto[] }) {
           <g key={i}>
             <path d={`${d}V${H - PAD.b}H${d.match(/M([\d.]+)/)![1]}Z`} fill={`url(#${gradId})`} />
             <path d={d} fill="none" stroke="rgb(var(--accent))" strokeWidth="2" strokeLinejoin="round" />
+            {!d.includes('L') && (
+              // A single measurement between gaps has no line, so mark it.
+              <circle cx={d.slice(1).split(',')[0]} cy={d.split(',')[1]} r="2.5" fill="rgb(var(--accent))" />
+            )}
           </g>
         ))}
         {points.map((p, i) =>

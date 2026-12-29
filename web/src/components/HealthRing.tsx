@@ -18,7 +18,7 @@ export function HealthRing({ health }: { health: OverviewDto['health'] }) {
   const color = toneFor(health.status);
   return (
     <figure className="relative h-40 w-40 shrink-0" aria-label={`Network health ${health.score ?? 'unknown'}${health.score != null ? ' out of 100' : ''}, ${LABEL[health.status]}`}>
-      <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90" aria-hidden>
+      <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90 overflow-visible" aria-hidden>
         <circle cx="64" cy="64" r={r} fill="none" stroke="rgb(var(--line) / 0.12)" strokeWidth="10" />
         <circle
           cx="64"

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ROLE_LABELS, type Permission } from '@homelink/contracts';
 import { useAuth } from '../lib/auth';
 import { useHouseholds, useNotifications } from '../lib/queries';
@@ -44,6 +44,14 @@ export function AppShell() {
   const current = households.data?.find((h) => h.id === householdId);
   const unread = useNotifications(householdId, true).data?.first.unread ?? 0;
   const nav = NAV.filter((n) => !n.needs || current?.permissions.includes(n.needs));
+  const navRef = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  // On phones the menu scrolls sideways: keep the current page visible in it.
+  useEffect(() => {
+    const el = navRef.current;
+    const active = el?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (el && active) el.scrollLeft += active.getBoundingClientRect().left - el.getBoundingClientRect().left - 16;
+  }, [pathname, nav.length]);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[1400px] flex-col gap-4 px-4 py-4 md:flex-row md:gap-6 md:px-6 md:py-6">
@@ -74,7 +82,7 @@ export function AppShell() {
               </p>}
           </div>
         )}
-        <nav aria-label="Household" className="-mx-1 flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
+        <nav ref={navRef} aria-label="Household" className="-mx-1 flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
           {nav.map((n) => (
             <NavLink
               key={n.label}
