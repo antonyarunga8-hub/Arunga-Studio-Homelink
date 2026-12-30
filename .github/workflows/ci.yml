@@ -51,6 +51,7 @@ jobs:
         run: |
           sudo env "PATH=$PATH" HOMELINK_KERNEL_TEST=1 go test ./internal/adapters -run TestKernelPresence -count=1 -v | tee "$RUNNER_TEMP/kernel.log"
           grep -q -- '--- PASS: TestKernelPresence' "$RUNNER_TEMP/kernel.log"
+          grep -E 'nudge|after leaving' "$RUNNER_TEMP/kernel.log" | sed 's/^/::notice title=Presence on Linux::/'
       - name: Cross-compile for common OpenWrt targets
         run: |
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/homelink-agent-linux-arm64 ./cmd/homelink-agent

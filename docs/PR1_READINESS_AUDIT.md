@@ -78,7 +78,7 @@ Every "Fixed" row is in this pull request.
 | M | Android `work/AlertSyncWorker.kt` | The first background alert was swallowed | Fixed, tested |
 | M | Android `ui/components` | Checkboxes and switches had no name for screen readers | Fixed; **not checked with TalkBack** |
 | L | both apps | Signing out during a refresh could bring the session back; links opened at start were ignored or repeated; wrong invitation expiry text; no way out of "New household"; an exported file stayed behind on iOS | Fixed, partly tested |
-| L | iOS `Data/Keychain.swift` | iOS keeps Keychain items when an app is deleted, so reinstalling can restore the session | Open |
+| L | iOS `Data/Keychain.swift` | iOS keeps Keychain items when an app is deleted, so reinstalling can restore the session | Open in this pull request; [changed in Phase 3](PHASE_3_STAGE_4_IOS_VALIDATION.md) |
 
 ### CI and documentation
 

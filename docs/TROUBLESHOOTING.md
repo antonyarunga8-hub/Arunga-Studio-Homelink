@@ -27,7 +27,7 @@
 
 | Symptom | Fix |
 |---|---|
-| Android debug build can't connect | The debug build targets `http://10.0.2.2:4000/` (emulator → host). On a real phone, build with `-PhomelinkApiBaseUrl=https://…` or use adb reverse. |
+| Android debug build can't connect | The debug build targets `http://10.0.2.2:4000/` (emulator → host). On a real phone, build with `-PhomelinkApiBaseUrl=https://…`, or with `-PhomelinkDebugHost=localhost` and run `adb reverse tcp:4000 tcp:4000`. |
 | No Android alerts in background | Turn on **Background alerts** in Account; allow notifications (Android 13+). The OS may delay checks; these are not push notifications. |
 | iOS (or Android after a minute away) asks to unlock when opened | That is the "Lock with Face ID, Touch ID or passcode" setting in Account. |
 | "Couldn't refresh, so this may be out of date" | A refresh failed although older data is on screen. Use **Try again**. |

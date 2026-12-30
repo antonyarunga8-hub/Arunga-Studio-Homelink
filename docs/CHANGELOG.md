@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Dates in UTC.
 
 ## Unreleased — branch `phase-2/platform`
 
+### Phase 3, from 2026-12-30
+Status: [PHASE_3_MASTER_TRACKER.md](PHASE_3_MASTER_TRACKER.md).
+- **iOS**: deleting and reinstalling the app no longer restores the old session.
+- **CI**: mobile checks report on every pull request; device presence is tested on a
+  real Linux network stack; the agent is also built for big-endian MIPS.
+- **Testing**: `npm run lab` starts a local server for real hardware; Android debug
+  builds can run on a real phone.
+
 ### Pull request readiness audit, 2026-12-29
 Findings and evidence: [PR1_READINESS_AUDIT.md](PR1_READINESS_AUDIT.md).
 - **Android**: no longer crashes when opened with a saved session; the app lock

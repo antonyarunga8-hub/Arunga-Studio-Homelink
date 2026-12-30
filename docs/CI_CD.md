@@ -14,7 +14,11 @@ The run for `d61d3c7` (first slice) passed on GitHub. The `phase-2/platform`
 branch has run CI since 2026-12-29; results are in
 [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
 
-## `.github/workflows/mobile.yml` — pull requests and `main`, when mobile files change
+## `.github/workflows/mobile.yml` — every pull request, and `main` when mobile files change
+
+On a pull request without mobile changes, the Android and iOS jobs are skipped and
+"Mobile result" says that they were not tested. The workflow must always start, because
+`main` is meant to require its checks ([stage 1](PHASE_3_STAGE_1_REPOSITORY_PROTECTION.md)).
 
 Branches are tested through their pull request, not on push as well, so each
 update asks for one macOS runner. A newer commit cancels the older run.

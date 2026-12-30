@@ -1,0 +1,4 @@
+# These run on Linux, so they must keep Linux line endings on Windows too.
+*.sh text eol=lf
+*.init text eol=lf
+android/gradlew text eol=lf
