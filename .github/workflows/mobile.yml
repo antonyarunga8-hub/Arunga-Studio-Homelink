@@ -6,8 +6,9 @@ on:
   push:
     branches: [main]
     paths: ['android/**', 'ios/**', 'scripts/ci/**', '.github/workflows/mobile.yml']
+  # No path filter here: `main` requires these checks, and a workflow that never
+  # starts leaves a required check waiting for ever. The `changes` job decides.
   pull_request:
-    paths: ['android/**', 'ios/**', 'scripts/ci/**', '.github/workflows/mobile.yml']
   workflow_dispatch:
     inputs:
       ios_runner:
@@ -32,8 +33,30 @@ defaults:
     shell: bash # adds pipefail, so `| tee` cannot hide a failure
 
 jobs:
+  changes:
+    name: Mobile files changed?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mobile: ${{ steps.diff.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2 # on a pull request, HEAD^1 is the target branch
+      - id: diff
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            mobile=true
+          else
+            files=$(git diff --name-only HEAD^1 HEAD)
+            if grep -qE '^(android/|ios/|scripts/ci/|\.github/workflows/mobile\.yml$)' <<< "$files"; then mobile=true; else mobile=false; fi
+          fi
+          echo "mobile=$mobile" | tee -a "$GITHUB_OUTPUT"
+
   android:
     name: Android (unit tests, lint, APKs)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -103,6 +126,8 @@ jobs:
 
   android-ui:
     name: Android (UI tests on an emulator)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -163,6 +188,8 @@ jobs:
 
   ios:
     name: iOS (build and test on simulator)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     # Same macOS, Xcode build and simulators as the arm64 `macos-15` label, from a
     # separate pool. GitHub often has no free arm64 Mac: docs/CI_CD.md.
     runs-on: ${{ inputs.ios_runner || 'macos-15-intel' }}
@@ -260,19 +287,27 @@ jobs:
   result:
     name: Mobile result
     # Never hides a failure: it only says whether GitHub or the app caused it.
-    needs: [android, android-ui, ios]
+    needs: [changes, android, android-ui, ios]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Check both platforms
         env:
+          CHANGES: ${{ needs.changes.result }}
+          MOBILE: ${{ needs.changes.outputs.mobile }}
           ANDROID: ${{ needs.android.result }}
           ANDROID_UI: ${{ needs.android-ui.result }}
           IOS: ${{ needs.ios.result }}
           IOS_STARTED: ${{ needs.ios.outputs.started }}
         run: |
           echo "Android: $ANDROID, Android UI: $ANDROID_UI, iOS: $IOS, commit $HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Skipped jobs count as passed for GitHub, so this job must be certain why.
+          [ "$CHANGES" = success ] || { echo "::error::Could not tell whether mobile files changed."; exit 1; }
+          if [ "$MOBILE" = false ]; then
+            echo "No mobile files changed: Android and iOS were NOT tested for this commit." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "$IOS" != success ] && [ "$IOS_STARTED" != true ]; then
             echo "::error title=Infrastructure, not the app::GitHub never gave the iOS job a Mac, so iOS was NOT tested. Use Re-run failed jobs."
           fi
