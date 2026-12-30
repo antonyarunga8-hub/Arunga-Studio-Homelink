@@ -16,3 +16,6 @@ gateway/state/
 
 # Source blueprint kept outside the repository
 Arunga Studio Homelink.pdf
+
+# Local hardware test server (data and generated secrets)
+.lab/
