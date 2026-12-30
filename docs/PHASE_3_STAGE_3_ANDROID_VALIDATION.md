@@ -8,6 +8,7 @@ evidence for this stage.
 | Finding | Impact | Status |
 |---|---|---|
 | A debug build always called `10.0.2.2`, which only exists on the emulator, and the documented `adb reverse` could not work | The app could not be tested on a phone without a deployed server | Fixed: `-PhomelinkDebugHost=localhost`. Only `localhost` and `10.0.2.2` are accepted; release builds are unchanged and HTTPS only |
+| Since the Phase 2 audit, every debug build used the placeholder `api.homelink.invalid`, because `android/gradle.properties` set `homelinkApiBaseUrl` for all builds. The UI tests need no server and did not notice | No debug build from `a51f4a2` can sign in, not even on an emulator | Fixed here, with a unit test. **Still on `main`** until this branch is merged |
 | The debug APK from CI is built for the emulator | It installs on a phone but cannot sign in | Documented; build locally as below |
 | A release build needs an HTTPS server | Release tests 18 and 19 are limited until stage 5 | Open |
 

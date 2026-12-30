@@ -22,6 +22,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogicTest {
+    @Test
+    fun `a debug build without options talks to the local server`() {
+        // Once it silently used the placeholder address, and no debug build could sign in.
+        assertEquals("http://10.0.2.2:4000/", BuildConfig.API_BASE_URL)
+        assertEquals("http://10.0.2.2:5173/", BuildConfig.WEB_BASE_URL)
+    }
+
     private fun device(id: String, name: String, mac: String, masked: Boolean, online: Boolean = true, label: String? = null) = DeviceDto(
         id = id, gatewayId = "g", displayName = name, label = label, mac = mac, macMasked = masked, connection = "wifi",
         online = online, category = "unknown", categorySource = "unclassified", source = "measured", identity = "discovered",

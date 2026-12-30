@@ -7,6 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Dates in UTC.
 ### Phase 3, from 2026-12-30
 Status: [PHASE_3_MASTER_TRACKER.md](PHASE_3_MASTER_TRACKER.md).
 - **iOS**: deleting and reinstalling the app no longer restores the old session.
+- **Android**: debug builds used the placeholder server address since the readiness
+  audit and could not sign in; fixed, with a test.
 - **CI**: mobile checks report on every pull request; device presence is tested on a
   real Linux network stack; the agent is also built for big-endian MIPS.
 - **Testing**: `npm run lab` starts a local server for real hardware; Android debug

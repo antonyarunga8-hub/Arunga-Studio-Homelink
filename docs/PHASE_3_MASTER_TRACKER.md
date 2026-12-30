@@ -20,6 +20,7 @@ No stage has passed. Nothing was deployed, merged or bought.
 | `3e83b3f` | Mobile checks report on every pull request; ruleset file |
 | `99e0ef6` | iOS: a deleted and reinstalled app no longer restores the old session |
 | `9d0ccb4` | Presence test on a real Linux network stack in CI; `mips` build |
+| `9024ea5` and the next | Stage documents; fix for the server address of Android debug builds |
 | `36d747c` | `npm run lab` local test server; Android debug builds for real phones |
 
 ## Evidence
@@ -30,7 +31,8 @@ No stage has passed. Nothing was deployed, merged or bought.
 | `npm run lab`: starts, registers an account, stops cleanly, local | Works |
 | Contracts, API, web and Go checks on `36d747c` | [Passed](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52776205265) |
 | Presence on a real Linux network stack, same run | Passed: the device that left was reported offline, the one that stayed was not. Not a router |
-| Keychain fix, Android phone build | Not yet run in CI: the Mobile workflow needs a pull request |
+| Android unit tests after the server address fix, local | 25 of 25 passed; phone build uses `localhost`, default `10.0.2.2` |
+| Keychain fix on a simulator, Android and iOS checks | Not yet run in CI: the Mobile workflow needs a pull request |
 
 ## What the owner needs to do
 
@@ -40,6 +42,7 @@ No stage has passed. Nothing was deployed, merged or bought.
 
 ## Outstanding risks
 
+- **Debug Android builds from `main` cannot sign in** until this branch is merged (stage 3).
 - `main` is unprotected until stage 1 is activated.
 - Presence of devices is unproven on a router.
 - With the documented default, rate limits may treat all visitors as one behind Render (stage 5, gap 3).
