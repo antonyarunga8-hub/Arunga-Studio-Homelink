@@ -234,13 +234,13 @@ jobs:
             python3 ../scripts/ci/pick-simulator.py "$(xcrun --sdk iphonesimulator --show-sdk-version)")
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl bootstatus "$UDID" -b
-      - name: Build the app and its tests (no code signing)
+      - name: Build the app and its tests (signed for the simulator only)
         timeout-minutes: 20
         run: |
           xcodebuild build-for-testing -project HomeLink.xcodeproj -scheme HomeLink \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO | tee build/build.log
+            CODE_SIGN_IDENTITY=- | tee build/build.log # local signature, no account: the Keychain needs one
           APP=build/DerivedData/Build/Products/Debug-iphonesimulator/HomeLink.app
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = com.arungastudio.homelink
           lipo -info "$APP/HomeLink"
@@ -251,10 +251,24 @@ jobs:
           xcodebuild test-without-building -project HomeLink.xcodeproj -scheme HomeLink \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build/DerivedData \
-            -resultBundlePath build/HomeLink.xcresult \
-            CODE_SIGNING_ALLOWED=NO | tee build/test.log
+            -resultBundlePath build/HomeLink.xcresult | tee build/test.log
           xcrun xcresulttool get test-results summary --path build/HomeLink.xcresult |
             python3 ../scripts/ci/check-xcresult.py | tee build/tests.md
+      - name: Delete and reinstall the app (the old session must be gone)
+        timeout-minutes: 15
+        run: |
+          reinstall_phase() {
+            TEST_RUNNER_REINSTALL_PHASE=$1 xcodebuild test-without-building -project HomeLink.xcodeproj -scheme HomeLink \
+              -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData \
+              -parallel-testing-enabled NO -only-testing:HomeLinkTests/ReinstallTests \
+              -resultBundlePath "build/reinstall-$1.xcresult" | tee "build/reinstall-$1.log"
+            xcrun xcresulttool get test-results summary --path "build/reinstall-$1.xcresult" |
+              python3 ../scripts/ci/check-xcresult.py
+          }
+          reinstall_phase before
+          xcrun simctl uninstall "${{ steps.sim.outputs.udid }}" com.arungastudio.homelink
+          reinstall_phase after
+          echo "- Reinstall check on the simulator: passed" >> build/tests.md
       - name: Compile the release app for iPhone processors (arm64, unsigned)
         timeout-minutes: 15
         run: |
