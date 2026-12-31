@@ -28,7 +28,7 @@ Real `.env` files are git-ignored and must never be committed.
 | `DEVICE_RETENTION_DAYS` | 90 | 7–730 | Devices not seen for this long are deleted. |
 | `AUDIT_RETENTION_DAYS` | 365 | 30–3650 | |
 | `RATE_LIMIT_DISABLED` | false | true/false | Tests only; refused in production. |
-| `TRUST_PROXY` | 1 | 0–5 | Number of proxies in front (Render: 1). |
+| `TRUST_PROXY` | 1 | 0–5 | Number of proxies in front. Measure it on the host: too low makes all visitors share one rate limit, too high lets them evade it. Users report about 3 on Render. |
 | `APP_BASE_URL` | http://localhost:5173 | URL | Used in invitation, verification and reset links. |
 | `MAIL_PROVIDER` | none | none, dev-outbox | No real provider exists yet. `dev-outbox` (in-memory, for tests) is refused in production. |
 | `LATEST_AGENT_VERSION` | — | x.y.z | Gateways reporting older versions show "update available". |
@@ -49,6 +49,7 @@ Real `.env` files are git-ignored and must never be committed.
 | Setting | Where | Notes |
 |---|---|---|
 | Android API URL | `-PhomelinkApiBaseUrl=…` or `~/.gradle/gradle.properties` | Must be HTTPS. Without it, debug uses `http://10.0.2.2:4000/`. |
+| Android debug host | `-PhomelinkDebugHost=localhost` | Debug builds only, for a real phone with `adb reverse`. Default `10.0.2.2` (emulator). |
 | Android web URL | `-PhomelinkWebBaseUrl=…` | Where invitation links point. Defaults to the API URL; set it when the web app has its own address. |
 | iOS API and web URL | `HL_API_BASE_URL`, `HL_WEB_BASE_URL` in `ios/project.yml` (Debug / Release) | Release value is an `.invalid` placeholder until a deployment exists. |
 

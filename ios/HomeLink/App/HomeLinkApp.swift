@@ -11,7 +11,10 @@ struct HomeLinkApp: App {
                 .environment(model)
                 .preferredColorScheme(model.colorScheme)
                 .tint(Brand.electricBlue)
-                .task { await model.restore() }
+                .task {
+                    await model.endSessionFromEarlierInstall()
+                    await model.restore()
+                }
                 .onOpenURL { model.open(url: $0) }
                 .onChange(of: scenePhase) { _, phase in
                     // Re-lock when the app goes to the background.

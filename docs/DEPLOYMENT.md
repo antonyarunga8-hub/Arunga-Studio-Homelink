@@ -14,7 +14,7 @@
 ## Steps (when approved)
 1. Create the Atlas database user and connection string; store as `MONGODB_URI` in Render.
 2. Generate `JWT_ACCESS_SECRET` and `DEVICE_ID_PEPPER` (48 random bytes each) in Render's secret store.
-3. Set `NODE_ENV=production`, `CORS_ORIGINS=<firebase hosting origin>`, `COOKIE_SAMESITE=none`, `ALLOW_DEV_GATEWAYS=false`, `TRUST_PROXY=1`, `APP_BASE_URL=<web origin>`, `LATEST_AGENT_VERSION=0.3.0`. Full list: [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md).
+3. Set `NODE_ENV=production`, `CORS_ORIGINS=<firebase hosting origin>`, `COOKIE_SAMESITE=none`, `ALLOW_DEV_GATEWAYS=false`, `TRUST_PROXY` (**measure it**, see [step 6 of the plan](PHASE_3_STAGE_5_PRODUCTION_READINESS.md); users report about 3 on Render), `APP_BASE_URL=<web origin>`, `LATEST_AGENT_VERSION=0.3.0`. Full list: [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md).
 4. Deploy the API; confirm `GET /health/ready` returns `{"status":"ok","database":"up"}`.
 5. Build web with `VITE_API_BASE_URL=<render URL>`; deploy to Firebase Hosting.
 6. Smoke test: register → household → pairing code; enroll a Linux or OpenWrt agent against the HTTPS URL; run diagnostics from the app.

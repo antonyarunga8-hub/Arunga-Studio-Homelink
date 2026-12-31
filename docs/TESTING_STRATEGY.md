@@ -31,6 +31,22 @@ download in API tests.
 
 ## Tests as of the readiness audit
 
+**Correction, 2026-12-31: green checks hid failed iOS tests.** Job settings in
+`mobile.yml` replaced the workflow's shell settings, so `command | tee log` reported success
+even when the command failed. The Android and iOS jobs were affected from the start. The counts
+in each run's summary were always right; the green mark was not. Real iOS results:
+
+| Mobile run | Commit | iOS tests |
+|---|---|---|
+| [4](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52535679401) | `a69516f` | 13 of 13 passed |
+| [6](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52546859858) | `ce364ef` | 13 of 13 passed |
+| [8](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52577584576) | `f5930f1` | **17 passed, 1 failed**: the UI test did not see an error message within 2 seconds |
+| [9](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52584505567) | `a51f4a2` (`main`) | 18 of 18 passed |
+| [10](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52877080998) | `da8ff0e` | **18 passed, 1 failed**: the simulator could not start the UI test runner |
+
+In the emulator runs 8, 9 and 10, all 4 Android UI tests passed. The Android unit tests, lint and builds do not
+use a pipe, so their results were right. Fixed in Phase 3; each job now also checks that the setting is on.
+
 The results that count are the checks on the latest commit of
 [pull request 1](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/pull/1/checks),
 because they run on clean machines.
@@ -39,9 +55,9 @@ because they run on clean machines.
 |---|---|
 | Contracts / API / web | 26 / 102 / 29 |
 | Gateway agent (Go, with the race detector) | 52 |
-| Android unit tests | 24 |
+| Android unit tests | 24 (25 from Phase 3) |
 | Android UI tests on an emulator (Android 14) | 4 |
-| iOS unit and UI tests on a simulator | 18 |
+| iOS unit and UI tests on a simulator | 18 (19 from Phase 3) |
 
 First run after the audit's changes, commit `cb8c0d0`
 ([Mobile run 7](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52572428369)):

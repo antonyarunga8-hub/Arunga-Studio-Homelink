@@ -6,6 +6,9 @@ A release may not be called ready without evidence for each line.
 - [ ] `npm audit --omit=dev` and `govulncheck` reviewed; no open high/critical
 - [ ] Tenant-isolation and authorisation tests pass; new routes have tests
 - [ ] Production env validated (`ALLOW_DEV_GATEWAYS=false`, real secrets, `CORS_ORIGINS`, `COOKIE_SAMESITE`)
+- [ ] `TRUST_PROXY` measured on the target host ([step 6](PHASE_3_STAGE_5_PRODUCTION_READINESS.md))
+- [ ] Sign-in survives a reload in Safari; a password reset email arrives; the uptime alert was tested
+- [ ] Phase 3 stages 2, 3 and 4 passed for what is being released ([tracker](PHASE_3_MASTER_TRACKER.md))
 - [ ] `/health/ready` OK on the target environment
 - [ ] `docs/OPENAPI.yaml` regenerated (`npm run openapi -w server`; the test fails if stale)
 - [ ] Backup taken and a restore rehearsed ([BACKUP_AND_RESTORE.md](BACKUP_AND_RESTORE.md))

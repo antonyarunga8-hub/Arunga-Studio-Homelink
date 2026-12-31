@@ -14,7 +14,11 @@ The run for `d61d3c7` (first slice) passed on GitHub. The `phase-2/platform`
 branch has run CI since 2026-12-29; results are in
 [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
 
-## `.github/workflows/mobile.yml` — pull requests and `main`, when mobile files change
+## `.github/workflows/mobile.yml` — every pull request, and `main` when mobile files change
+
+On a pull request without mobile changes, the Android and iOS jobs are skipped and
+"Mobile result" says that they were not tested. The workflow must always start, because
+`main` is meant to require its checks ([stage 1](PHASE_3_STAGE_1_REPOSITORY_PROTECTION.md)).
 
 Branches are tested through their pull request, not on push as well, so each
 update asks for one macOS runner. A newer commit cancels the older run.
@@ -30,6 +34,12 @@ Artifacts, kept 14 days: `homelink-debug-apk` (app and test APKs),
 `android-reports` (unit tests and lint), `android-ui-results`, `ios-results` (logs,
 `HomeLink.xcresult`, simulator app). The project has no Swift package
 dependencies, so there is nothing to resolve or cache on iOS.
+
+A job's `defaults` replace the workflow's instead of adding to them. Every job that sets
+`working-directory` must therefore repeat `shell: bash`; without it a failure before `| tee` is hidden.
+
+The iOS UI tests run separately. If the simulator cannot start Apple's test runner, so that no
+test ran, it is restarted once and the summary says so. A failed test is never repeated.
 
 ### Why an Intel Mac
 

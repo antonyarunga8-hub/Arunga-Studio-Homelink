@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'phase-2/**']
+    branches: [main, 'phase-2/**', 'phase-3/**']
   pull_request:
 
 permissions:
@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        shell: bash # adds pipefail, so `| tee` cannot hide a failure
         working-directory: gateway
     steps:
       - uses: actions/checkout@v4
@@ -47,10 +48,16 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
+      - name: Presence on a real Linux network stack (not a router)
+        run: |
+          sudo env "PATH=$PATH" HOMELINK_KERNEL_TEST=1 go test ./internal/adapters -run TestKernelPresence -count=1 -v | tee "$RUNNER_TEMP/kernel.log"
+          grep -q -- '--- PASS: TestKernelPresence' "$RUNNER_TEMP/kernel.log"
+          grep -E 'nudge|after leaving' "$RUNNER_TEMP/kernel.log" | sed 's/^/::notice title=Presence on Linux::/'
       - name: Cross-compile for common OpenWrt targets
         run: |
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/homelink-agent-linux-arm64 ./cmd/homelink-agent
           GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/homelink-agent-linux-mipsle ./cmd/homelink-agent
+          GOOS=linux GOARCH=mips GOMIPS=softfloat CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/homelink-agent-linux-mips ./cmd/homelink-agent
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/homelink-agent-linux-amd64 ./cmd/homelink-agent
           GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/homelink-agent-linux-armv7 ./cmd/homelink-agent
       - name: Vulnerability scan

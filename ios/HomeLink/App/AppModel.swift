@@ -76,6 +76,16 @@ final class AppModel {
 
     static var webBaseURL: String { (Bundle.main.infoDictionary?["HLWebBaseURL"] as? String) ?? "http://localhost:5173/" }
 
+    /// iOS keeps Keychain items when an app is deleted, but not its settings. A token
+    /// without this marker is from an earlier installation: end that session, so that
+    /// deleting the app signs out whoever used it. Runs once per installation, and only
+    /// when the app is on screen: before the first unlock the settings cannot be read.
+    func endSessionFromEarlierInstall(_ defaults: UserDefaults = .standard) async {
+        guard !defaults.bool(forKey: "installed") else { return }
+        if service.api.hasRefreshToken { await service.signOut() }
+        defaults.set(true, forKey: "installed")
+    }
+
     func restore() async {
         guard service.api.hasRefreshToken else {
             reset(expired: false)

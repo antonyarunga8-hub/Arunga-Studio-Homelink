@@ -16,7 +16,7 @@ Status key: **Tested** = verified on physical hardware · **Documented** = suppo
 | TP-Link / Huawei / ZTE / ISP-provided routers | — | — | — | — | Unsupported until a vendor interface is verified |
 | Development agent (any OS) | Simulated | Simulated | None | Yes (real, from the host) | Tested (software only; not hardware) |
 
-Commands on every adapter: `diagnostics.run`, `inventory.refresh`, `status.refresh`, `agent.version`, `config.refresh`, `agent.restart` (agent process only). Local gateway check: Linux adapter reads `/proc/net/route` and ARP; OpenWrt adapter reads the LAN bridge `operstate`. Agent binaries: linux arm64, arm (v7), mipsle (softfloat), amd64 — cross-compiled in CI, never run on a router.
+Commands on every adapter: `diagnostics.run`, `inventory.refresh`, `status.refresh`, `agent.version`, `config.refresh`, `agent.restart` (agent process only). Local gateway check: Linux adapter reads `/proc/net/route` and ARP; OpenWrt adapter reads the LAN bridge `operstate`. Agent binaries: linux arm64, arm (v7), mipsle and mips (softfloat), amd64 — cross-compiled in CI, never run on a router.
 
 ## Presence
 
@@ -24,7 +24,9 @@ Linux keeps a device in the neighbour table after it leaves, until something
 tries to reach it. With each report the agent therefore sends one empty UDP
 packet to the private addresses already in that table (it never scans for
 others), so a device that left is reported offline about one report later. This
-is tested with fixtures only: step 4 below must confirm it on a real network.
+is tested with fixtures, and in CI against a real Linux neighbour table; step 4
+below must confirm it on a router. Detailed procedure:
+[PHASE_3_STAGE_2_ROUTER_VALIDATION.md](PHASE_3_STAGE_2_ROUTER_VALIDATION.md).
 
 ## Hardware verification checklist (to be run on a reference OpenWrt device)
 

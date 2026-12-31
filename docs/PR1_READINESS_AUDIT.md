@@ -9,6 +9,10 @@ the development assistant, not an independent penetration test.
 The checks that count are the ones on the pull request's latest commit. This file
 cannot name that commit, because it is part of it.
 
+**Correction, 2026-12-31:** this audit relied on green checks for `f5930f1`. One iOS UI test
+had failed there and a workflow defect hid it. The same code passed 18 of 18 on `main` afterwards.
+Details: [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
+
 ## Security result
 
 No way was found for one household to read or change another's data, and no
@@ -78,7 +82,7 @@ Every "Fixed" row is in this pull request.
 | M | Android `work/AlertSyncWorker.kt` | The first background alert was swallowed | Fixed, tested |
 | M | Android `ui/components` | Checkboxes and switches had no name for screen readers | Fixed; **not checked with TalkBack** |
 | L | both apps | Signing out during a refresh could bring the session back; links opened at start were ignored or repeated; wrong invitation expiry text; no way out of "New household"; an exported file stayed behind on iOS | Fixed, partly tested |
-| L | iOS `Data/Keychain.swift` | iOS keeps Keychain items when an app is deleted, so reinstalling can restore the session | Open |
+| L | iOS `Data/Keychain.swift` | iOS keeps Keychain items when an app is deleted, so reinstalling can restore the session | Open in this pull request; [changed in Phase 3](PHASE_3_STAGE_4_IOS_VALIDATION.md) |
 
 ### CI and documentation
 

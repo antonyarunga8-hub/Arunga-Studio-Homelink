@@ -15,6 +15,8 @@ cd gateway
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/homelink-agent-linux-arm64 ./cmd/homelink-agent
 # MediaTek MT7621 and other MIPS little-endian routers
 GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/homelink-agent-linux-mipsle ./cmd/homelink-agent
+# Atheros and QCA routers, big-endian MIPS (ath79)
+GOOS=linux GOARCH=mips GOMIPS=softfloat CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/homelink-agent-linux-mips ./cmd/homelink-agent
 # ARMv7 routers
 GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/homelink-agent-linux-armv7 ./cmd/homelink-agent
 # x86-64 Linux box or VM on the LAN
@@ -27,7 +29,8 @@ Binaries are about 6–7 MB; check free flash with `df -h /overlay`.
 ## 2. Copy and pair (OpenWrt)
 
 ```bash
-scp bin/homelink-agent-linux-arm64 root@192.168.1.1:/usr/bin/homelink-agent
+# -O: OpenWrt has no SFTP server, which newer versions of scp expect
+scp -O bin/homelink-agent-linux-arm64 root@192.168.1.1:/usr/bin/homelink-agent
 ssh root@192.168.1.1 chmod +x /usr/bin/homelink-agent
 ```
 
@@ -43,12 +46,26 @@ The API URL must be HTTPS. Plain HTTP is accepted only for `localhost`.
 ## 3. Run as a service
 
 ```bash
-scp gateway/packaging/openwrt/homelink-agent.init root@192.168.1.1:/etc/init.d/homelink-agent
+scp -O gateway/packaging/openwrt/homelink-agent.init root@192.168.1.1:/etc/init.d/homelink-agent
 ssh root@192.168.1.1 'chmod +x /etc/init.d/homelink-agent && /etc/init.d/homelink-agent enable && /etc/init.d/homelink-agent start'
 ssh root@192.168.1.1 'logread -e homelink-agent | tail'
 ```
 
 Keep the key across firmware upgrades: `echo /etc/homelink >> /etc/sysupgrade.conf`.
+
+The key survives, the program does not: copy the agent and the init script again after an upgrade.
+
+## Uninstall (OpenWrt)
+
+```bash
+/etc/init.d/homelink-agent stop
+/etc/init.d/homelink-agent disable
+homelink-agent decommission
+rm -rf /etc/homelink /usr/bin/homelink-agent /etc/init.d/homelink-agent
+sed -i '\#^/etc/homelink$#d' /etc/sysupgrade.conf
+```
+
+Then remove the gateway in the app, which revokes it on the server.
 
 ## Generic Linux (adapter `linux`)
 

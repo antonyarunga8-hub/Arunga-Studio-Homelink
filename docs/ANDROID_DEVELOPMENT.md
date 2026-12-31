@@ -88,7 +88,7 @@ from the emulator). Release signing: [MOBILE_RELEASE_GUIDE.md](MOBILE_RELEASE_GU
 
 ## Tests
 
-* `LogicTest` (10): invitation expiry; the first alert after an empty start; a
+* `LogicTest` (11): a debug build uses the local server; invitation expiry; the first alert after an empty start; a
   failed refresh keeps data but says so; masked MACs not searchable; device filter and sort; role
   grants match server rules; invite token extraction; password rules; relative
   time; session descriptions.

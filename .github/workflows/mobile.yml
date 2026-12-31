@@ -6,8 +6,9 @@ on:
   push:
     branches: [main]
     paths: ['android/**', 'ios/**', 'scripts/ci/**', '.github/workflows/mobile.yml']
+  # No path filter here: `main` requires these checks, and a workflow that never
+  # starts leaves a required check waiting for ever. The `changes` job decides.
   pull_request:
-    paths: ['android/**', 'ios/**', 'scripts/ci/**', '.github/workflows/mobile.yml']
   workflow_dispatch:
     inputs:
       ios_runner:
@@ -32,12 +33,35 @@ defaults:
     shell: bash # adds pipefail, so `| tee` cannot hide a failure
 
 jobs:
+  changes:
+    name: Mobile files changed?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mobile: ${{ steps.diff.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2 # on a pull request, HEAD^1 is the target branch
+      - id: diff
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            mobile=true
+          else
+            files=$(git diff --name-only HEAD^1 HEAD)
+            if grep -qE '^(android/|ios/|scripts/ci/|\.github/workflows/mobile\.yml$)' <<< "$files"; then mobile=true; else mobile=false; fi
+          fi
+          echo "mobile=$mobile" | tee -a "$GITHUB_OUTPUT"
+
   android:
     name: Android (unit tests, lint, APKs)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:
+        shell: bash # repeated: a job's defaults replace the workflow's, they are not merged
         working-directory: android
     steps:
       - uses: actions/checkout@v5
@@ -73,6 +97,7 @@ jobs:
       - name: Verify the APKs
         timeout-minutes: 5
         run: |
+          [[ -o pipefail ]] || { echo "::error::pipefail is off: a failed command before a pipe would be hidden"; exit 1; }
           bash ../scripts/ci/verify-apks.sh \
             app/build/outputs/apk/debug/app-debug.apk \
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk | tee verify-apks.log
@@ -103,6 +128,8 @@ jobs:
 
   android-ui:
     name: Android (UI tests on an emulator)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -110,6 +137,7 @@ jobs:
       ANDROID_AVD_HOME: /home/runner/.android/avd
     defaults:
       run:
+        shell: bash # repeated: a job's defaults replace the workflow's, they are not merged
         working-directory: android
     steps:
       - uses: actions/checkout@v5
@@ -146,6 +174,7 @@ jobs:
       - name: Run the UI tests
         timeout-minutes: 15
         run: |
+          [[ -o pipefail ]] || { echo "::error::pipefail is off: a failed command before a pipe would be hidden"; exit 1; }
           ./gradlew connectedDebugAndroidTest
           python3 ../scripts/ci/count-junit.py app/build/outputs/androidTest-results/connected | tee ui-tests.log
           { echo "### Android UI tests (emulator, Android 14)"; cat ui-tests.log; } >> "$GITHUB_STEP_SUMMARY"
@@ -163,6 +192,8 @@ jobs:
 
   ios:
     name: iOS (build and test on simulator)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     # Same macOS, Xcode build and simulators as the arm64 `macos-15` label, from a
     # separate pool. GitHub often has no free arm64 Mac: docs/CI_CD.md.
     runs-on: ${{ inputs.ios_runner || 'macos-15-intel' }}
@@ -175,6 +206,7 @@ jobs:
       XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
     defaults:
       run:
+        shell: bash # repeated: a job's defaults replace the workflow's, they are not merged
         working-directory: ios
     steps:
       - name: Record that a runner was assigned
@@ -184,6 +216,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Toolchain
         run: |
+          [[ -o pipefail ]] || { echo "::error::pipefail is off: a failed command before a pipe would be hidden"; exit 1; }
           mkdir -p build
           { sw_vers; uname -m; xcodebuild -version; swift --version; } 2>&1 | tee build/toolchain.log
       - name: Install XcodeGen
@@ -207,27 +240,63 @@ jobs:
             python3 ../scripts/ci/pick-simulator.py "$(xcrun --sdk iphonesimulator --show-sdk-version)")
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl bootstatus "$UDID" -b
-      - name: Build the app and its tests (no code signing)
+      - name: Build the app and its tests (signed for the simulator only)
         timeout-minutes: 20
         run: |
           xcodebuild build-for-testing -project HomeLink.xcodeproj -scheme HomeLink \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO | tee build/build.log
+            CODE_SIGN_IDENTITY=- | tee build/build.log # local signature, no account: the Keychain needs one
           APP=build/DerivedData/Build/Products/Debug-iphonesimulator/HomeLink.app
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = com.arungastudio.homelink
           lipo -info "$APP/HomeLink"
           ditto -c -k --keepParent "$APP" build/HomeLink-simulator.app.zip
       - name: Run unit and UI tests on the simulator
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
-          xcodebuild test-without-building -project HomeLink.xcodeproj -scheme HomeLink \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build/DerivedData \
-            -resultBundlePath build/HomeLink.xcresult \
-            CODE_SIGNING_ALLOWED=NO | tee build/test.log
-          xcrun xcresulttool get test-results summary --path build/HomeLink.xcresult |
-            python3 ../scripts/ci/check-xcresult.py | tee build/tests.md
+          run_tests() { # <name> <test target>
+            xcodebuild test-without-building -project HomeLink.xcodeproj -scheme HomeLink \
+              -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData \
+              -parallel-testing-enabled NO "-only-testing:$2" \
+              -resultBundlePath "build/HomeLink-$1.xcresult" | tee "build/test-$1.log"
+          }
+          report() { # fails unless every test in the bundle ran and passed
+            xcrun xcresulttool get test-results summary --path "build/HomeLink-$1.xcresult" |
+              python3 ../scripts/ci/check-xcresult.py "$1" | tee -a build/tests.md
+          }
+          run_tests unit HomeLinkTests
+          report unit
+          # The simulator sometimes cannot start Apple's UI test runner, so no test runs.
+          # Only then is it restarted and tried once more. A failed test is never repeated.
+          if ! run_tests ui HomeLinkUITests; then
+            if grep -q 'Test Case .* started' build/test-ui.log || ! grep -q 'failed to initialize for UI testing' build/test-ui.log; then
+              report ui || true
+              echo "::error::The iOS UI tests failed"
+              exit 1
+            fi
+            echo "::warning::The simulator did not start the UI test runner; restarted it and tried once more."
+            echo "- The UI test runner did not start the first time; the simulator was restarted" >> build/tests.md
+            xcrun simctl shutdown "${{ steps.sim.outputs.udid }}"
+            xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+            rm -rf build/HomeLink-ui.xcresult
+            run_tests ui HomeLinkUITests
+          fi
+          report ui
+      - name: Delete and reinstall the app (the old session must be gone)
+        timeout-minutes: 15
+        run: |
+          reinstall_phase() {
+            TEST_RUNNER_REINSTALL_PHASE=$1 xcodebuild test-without-building -project HomeLink.xcodeproj -scheme HomeLink \
+              -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData \
+              -parallel-testing-enabled NO -only-testing:HomeLinkTests/ReinstallTests \
+              -resultBundlePath "build/reinstall-$1.xcresult" | tee "build/reinstall-$1.log"
+            xcrun xcresulttool get test-results summary --path "build/reinstall-$1.xcresult" |
+              python3 ../scripts/ci/check-xcresult.py "reinstall, $1"
+          }
+          reinstall_phase before
+          xcrun simctl uninstall "${{ steps.sim.outputs.udid }}" com.arungastudio.homelink
+          reinstall_phase after
+          echo "- Reinstall check on the simulator: passed" >> build/tests.md
       - name: Compile the release app for iPhone processors (arm64, unsigned)
         timeout-minutes: 15
         run: |
@@ -252,7 +321,7 @@ jobs:
           name: ios-results
           path: |
             ios/build/*.log
-            ios/build/HomeLink.xcresult
+            ios/build/*.xcresult
             ios/build/HomeLink-simulator.app.zip
           if-no-files-found: warn
           retention-days: 14
@@ -260,19 +329,27 @@ jobs:
   result:
     name: Mobile result
     # Never hides a failure: it only says whether GitHub or the app caused it.
-    needs: [android, android-ui, ios]
+    needs: [changes, android, android-ui, ios]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Check both platforms
         env:
+          CHANGES: ${{ needs.changes.result }}
+          MOBILE: ${{ needs.changes.outputs.mobile }}
           ANDROID: ${{ needs.android.result }}
           ANDROID_UI: ${{ needs.android-ui.result }}
           IOS: ${{ needs.ios.result }}
           IOS_STARTED: ${{ needs.ios.outputs.started }}
         run: |
           echo "Android: $ANDROID, Android UI: $ANDROID_UI, iOS: $IOS, commit $HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Skipped jobs count as passed for GitHub, so this job must be certain why.
+          [ "$CHANGES" = success ] || { echo "::error::Could not tell whether mobile files changed."; exit 1; }
+          if [ "$MOBILE" = false ]; then
+            echo "No mobile files changed: Android and iOS were NOT tested for this commit." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "$IOS" != success ] && [ "$IOS_STARTED" != true ]; then
             echo "::error title=Infrastructure, not the app::GitHub never gave the iOS job a Mac, so iOS was NOT tested. Use Re-run failed jobs."
           fi
