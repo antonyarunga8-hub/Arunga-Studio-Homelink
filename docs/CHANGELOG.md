@@ -9,6 +9,8 @@ Status: [PHASE_3_MASTER_TRACKER.md](PHASE_3_MASTER_TRACKER.md).
 - **iOS**: deleting and reinstalling the app no longer restores the old session.
 - **Android**: debug builds used the placeholder server address since the readiness
   audit and could not sign in; fixed, with a test.
+- **CI**: failed iOS tests no longer show as passed; this happened twice
+  ([details](TESTING_STRATEGY.md)).
 - **CI**: mobile checks report on every pull request; device presence is tested on a
   real Linux network stack; the agent is also built for big-endian MIPS.
 - **Testing**: `npm run lab` starts a local server for real hardware; Android debug

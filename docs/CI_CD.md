@@ -35,6 +35,12 @@ Artifacts, kept 14 days: `homelink-debug-apk` (app and test APKs),
 `HomeLink.xcresult`, simulator app). The project has no Swift package
 dependencies, so there is nothing to resolve or cache on iOS.
 
+A job's `defaults` replace the workflow's instead of adding to them. Every job that sets
+`working-directory` must therefore repeat `shell: bash`; without it a failure before `| tee` is hidden.
+
+The iOS UI tests run separately. If the simulator cannot start Apple's test runner, so that no
+test ran, it is restarted once and the summary says so. A failed test is never repeated.
+
 ### Why an Intel Mac
 
 GitHub has been short of arm64 Macs since November 2026. A job that gets none is

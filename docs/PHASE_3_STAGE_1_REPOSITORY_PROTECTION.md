@@ -1,7 +1,10 @@
 # Phase 3, stage 1: protection of `main`
 
-**Status: BLOCKED.** The configuration is ready but **not active**: changing it needs the
-owner's GitHub sign-in, which the development environment does not have.
+**Status: PASSED.** Protection is active since 2026-12-31 01:15 UTC and was tested. The owner signed in to GitHub for it.
+
+While testing it, a defect was found that made two required checks unreliable; see "Second finding". The fix is
+in [pull request 2](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/pull/2). **Until that is merged, a pull
+request made from an older `main` still has the defect.**
 
 ## Before (2026-12-30)
 
@@ -42,6 +45,12 @@ Without mobile changes the Android and iOS jobs are skipped, which GitHub accept
 | Could not tell what changed | **Fails** |
 | Skipped without a reason | **Fails** |
 
+## Second finding: failed iOS tests could show as passed
+
+A setting that stops failures from being hidden was lost in the Android and iOS jobs. Two runs were green
+although one iOS test had failed. Requiring such a check protects nothing. Fixed and explained in
+[TESTING_STRATEGY.md](TESTING_STRATEGY.md); each job now refuses to run without the setting.
+
 ## New configuration
 
 [`.github/rulesets/protect-main.json`](../.github/rulesets/protect-main.json):
@@ -53,24 +62,24 @@ Without mobile changes the Android and iOS jobs are skipped, which GitHub accept
   maintainer this would block every change. Raise it to 1 when a second person joins.
 - The branch need not be up to date with `main` first. Requiring it would repeat the scarce iOS job after every merge.
 
-## Activate it
+GitHub added one setting by itself: an extra approval for Copilot pull requests without a human
+author, which only applies when approvals are required. It has no effect now and is recorded in the file.
 
-**Merge the pull request that contains `3e83b3f` first, or right after.** Until then, pull requests without mobile changes cannot be merged.
+## Evidence
 
-Either sign in once in a terminal, after which the assistant can apply and check it:
+Ruleset [30942903](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/rules/30942903), read back through the public API: active, four rules, six checks, nobody may bypass it.
 
-```powershell
-gh auth login --hostname github.com --git-protocol https --web
-```
+| Test | Result |
+|---|---|
+| Push an empty commit straight to `main`, as the owner | Refused: `GH013`, "Changes must be made through a pull request", "6 of 6 required status checks are expected". `main` stayed at `a51f4a2` |
+| [Pull request 2](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/pull/2) while checks were running | Merge button disabled; all six marked "Required" |
+| The same after all six reported | Can be merged: no lock. Not merged |
+| Documentation-only [pull request 3](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/pull/3) against the Phase 3 branch | All six reported, the three mobile jobs as skipped. Closed without merging; branch deleted |
+| Force push and deletion of `main` | Not attempted. The rules are active |
 
-or in the browser: repository **Settings → Rules → Rulesets → New ruleset → Import a ruleset**, choose the file, and **Create**.
+## To change or restore it
 
-## Verification, to do
-
-- [ ] The public API shows the ruleset as active with all rules
-- [ ] A pull request without mobile files gets all six checks
-- [ ] A pull request whose checks have not passed cannot be merged
-- [ ] A direct push to `main` is refused (tried with an empty commit; if it were accepted, nothing in the files would change)
+**Settings → Rules → Rulesets.** Import the file above to restore it.
 
 ## Limits
 

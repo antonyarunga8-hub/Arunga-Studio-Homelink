@@ -19,7 +19,9 @@ the app is on screen, not in the background, where unreadable settings could loo
 **Tests:** a unit test of the rule, and a CI step on a simulator that signs
 nothing in but stores a token in the real Keychain, deletes the app, installs it
 again and starts it. That step first checks that iOS really kept the item, so it
-also shows that the problem is real. Result: **not run yet**; it runs with the first pull request of this branch.
+also shows that the problem is real. Result: **passed** on
+`da8ff0e` in [Mobile run 10](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/52877080998). iOS had kept the item, so the problem is real, and the app dropped the session.
+This step checked its results directly and was not affected by the [defect in the workflow](TESTING_STRATEGY.md). A real iPhone still has to confirm it (test 4).
 
 **Side effect:** copies installed before this change are signed out once. None have been released.
 

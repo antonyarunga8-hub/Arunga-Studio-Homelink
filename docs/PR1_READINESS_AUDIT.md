@@ -9,6 +9,10 @@ the development assistant, not an independent penetration test.
 The checks that count are the ones on the pull request's latest commit. This file
 cannot name that commit, because it is part of it.
 
+**Correction, 2026-12-31:** this audit relied on green checks for `f5930f1`. One iOS UI test
+had failed there and a workflow defect hid it. The same code passed 18 of 18 on `main` afterwards.
+Details: [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
+
 ## Security result
 
 No way was found for one household to read or change another's data, and no
