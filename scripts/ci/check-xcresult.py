@@ -1,6 +1,6 @@
 """Fail unless the result bundle shows that tests really ran and all passed.
 
-Usage: xcrun xcresulttool get test-results summary --path X | check-xcresult.py
+Usage: xcrun xcresulttool get test-results summary --path X | check-xcresult.py [label]
 Prints one Markdown line for the job summary.
 """
 import json
@@ -19,6 +19,7 @@ def check(summary):
 
 if __name__ == "__main__":
     ok, line = check(json.load(sys.stdin))
-    print(f"- Simulator tests: {line}")
+    label = f" ({sys.argv[1]})" if len(sys.argv) > 1 else ""
+    print(f"- Simulator tests{label}: {line}")
     if not ok:
         sys.exit("The result bundle does not show a full pass")

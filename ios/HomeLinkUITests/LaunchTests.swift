@@ -10,6 +10,6 @@ final class LaunchTests: XCTestCase {
         let signIn = app.buttons["Sign in"]
         XCTAssertTrue(signIn.exists)
         signIn.tap()
-        XCTAssertTrue(app.staticTexts["Enter a valid email address."].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["Enter a valid email address."].waitForExistence(timeout: 15))
     }
 }

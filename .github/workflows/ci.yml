@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        shell: bash # adds pipefail, so `| tee` cannot hide a failure
         working-directory: gateway
     steps:
       - uses: actions/checkout@v4
