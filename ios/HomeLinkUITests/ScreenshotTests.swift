@@ -7,8 +7,8 @@ final class ScreenshotTests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
-    private func capture(_ name: String) {
-        Thread.sleep(forTimeInterval: 12) // CI Macs are slow: gives the screen time to load
+    private func capture(_ name: String, after seconds: TimeInterval = 12) {
+        Thread.sleep(forTimeInterval: seconds) // CI Macs have no graphics chip: first drawing of a screen can take 20 s
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot(), quality: .original)
         shot.name = name
         shot.lifetime = .keepAlways
@@ -56,11 +56,11 @@ final class ScreenshotTests: XCTestCase {
         for (tab, file) in [("Devices", "ios-devices"), ("Diagnostics", "ios-diagnostics"), ("Alerts", "ios-alerts"), ("More", "ios-more")] {
             wait(tabs[tab], 10)
             tabs[tab].tap()
-            capture(file)
+            capture(file, after: 45)
         }
         for (row, file) in [("Gateways", "ios-gateway-management"), ("Members & access", "ios-household-members"), ("Account & security", "ios-account-security")] {
             app.buttons[row].tap()
-            capture(file)
+            capture(file, after: 45)
             app.navigationBars.buttons.element(boundBy: 0).tap()
             wait(app.buttons[row], 10)
         }
