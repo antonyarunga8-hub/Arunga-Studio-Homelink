@@ -1,6 +1,8 @@
 # System architecture
 
-Describes what is implemented on the `phase-2/platform` branch.
+Describes what is implemented.
+
+Diagrams: [platform](../assets/architecture/platform-architecture.jpg), [gateway communication](../assets/architecture/gateway-communication.jpg), [household access](../assets/architecture/household-access-control.jpg).
 
 ## Components
 

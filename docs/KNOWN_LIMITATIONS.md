@@ -1,6 +1,6 @@
 # Known limitations
 
-Status as of the `phase-2/platform` branch. Labels follow the directive:
+Status as of 2027-01-01 (Phase 3). Labels follow the directive:
 VERIFIED, IMPLEMENTED NOT VERIFIED, BLOCKED, NOT STARTED.
 
 ## Needs hardware, credentials or infrastructure (BLOCKED)
@@ -13,7 +13,7 @@ VERIFIED, IMPLEMENTED NOT VERIFIED, BLOCKED, NOT STARTED.
 | Firebase sign-in unverified | Firebase project credentials | `AUTH_PROVIDER=firebase` path exists but has never run. |
 | Not deployed | Approval to deploy to Render / Atlas | No production URL; mobile release builds use `.invalid` placeholder URLs. |
 | iOS app not run on an iPhone | An iPhone and an Apple developer account | Builds and passes tests in CI only, on an Intel simulator; the arm64 iPhone build is compiled but never run. |
-| Android app not run on a phone | An Android phone | Unit tests, lint and four UI tests on an emulator only. |
+| Android app not run on a phone | An Android phone | Unit tests, lint and a few UI tests on an emulator only. |
 | No store submission | Developer accounts, signing keys, approved app IDs | `com.arungastudio.homelink` is a placeholder. |
 | AI troubleshooting | Approved provider and budget | Rule-based engine only; AI marked unavailable. |
 
