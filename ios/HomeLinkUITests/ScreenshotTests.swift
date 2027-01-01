@@ -8,6 +8,8 @@ final class ScreenshotTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     private func capture(_ name: String) {
+        let loading = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Loading'")).firstMatch
+        if loading.exists { _ = loading.waitForNonExistence(timeout: 60) }
         Thread.sleep(forTimeInterval: 2)
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot(), quality: .original)
         shot.name = name

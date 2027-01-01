@@ -78,6 +78,9 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v5
+      - uses: actions/setup-go@v6
+        with: { go-version-file: gateway/go.mod, cache: false }
+      - run: cd gateway && go build -o "$RUNNER_TEMP/homelink-agent" ./cmd/homelink-agent
       - run: npm ci
       - run: npm run build -w packages/contracts --if-present && npm run build -w server
       - name: Install the emulator
@@ -105,7 +108,7 @@ jobs:
         run: |
           read -r email password < <(node scripts/screenshots/seed-account.mjs)
           echo "::add-mask::$password"
-          python3 scripts/screenshots/android.py "$ANDROID_HOME/platform-tools/adb" "$email" "$password" png
+          python3 scripts/screenshots/android.py "$ANDROID_HOME/platform-tools/adb" "$email" "$password" png "$RUNNER_TEMP/homelink-agent" "$RUNNER_TEMP/agent-state"
       - name: Convert to JPEG
         if: ${{ !cancelled() }}
         run: |

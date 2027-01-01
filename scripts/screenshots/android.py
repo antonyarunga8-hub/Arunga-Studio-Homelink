@@ -1,6 +1,6 @@
 """Captures the real Android app on a running emulator, driven through adb.
 
-Usage: android.py <adb> <email> <password> <output dir>
+Usage: android.py <adb> <email> <password> <output dir> <homelink-agent> <agent state dir>
 Needs the debug app installed and the lab server on the host (10.0.2.2:4000).
 """
 import pathlib
@@ -10,7 +10,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-adb, email, password, out = sys.argv[1:5]
+adb, email, password, out, agent, state = sys.argv[1:7]
 out = pathlib.Path(out)
 out.mkdir(parents=True, exist_ok=True)
 
@@ -84,8 +84,18 @@ tap(find("Create household")[-1])
 
 find("Overview")
 time.sleep(4)
+capture("android-home-empty")
+tap(find("Devices")[-1])
+time.sleep(3)
+capture("android-devices-empty")  # only the empty list: the filled one shows network addresses
+
+# The real agent measures this computer's own connection for a few minutes
+subprocess.run(["node", "scripts/screenshots/pair-agent.mjs", agent, state, email, password], check=True)
+time.sleep(300)
+tap(find("Overview")[-1])
+time.sleep(20)
 capture("android-home")
-for tab, name in (("Devices", "android-devices"), ("Diagnostics", "android-diagnostics"), ("Alerts", "android-alerts"), ("More", "android-more")):
+for tab, name in (("Diagnostics", "android-diagnostics"), ("Alerts", "android-alerts"), ("More", "android-more")):
     tap(find(tab)[-1])
     time.sleep(3)
     capture(name)

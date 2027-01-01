@@ -35,6 +35,7 @@ const nav = async (name, heading) => {
 };
 
 const email = 'screenshots@example.test';
+const password = randomBytes(18).toString('base64url');
 await page.goto(WEB + '/login');
 await page.getByRole('heading', { name: 'Sign in' }).waitFor();
 await shot('web-authentication');
@@ -44,7 +45,7 @@ await page.goto(WEB + '/register');
 await shot('web-registration');
 await page.getByLabel('Your name').fill('Test account');
 await page.getByLabel('Email').fill(email);
-await page.getByLabel('Password').fill(randomBytes(18).toString('base64url'));
+await page.getByLabel('Password').fill(password);
 await click('Create account');
 
 await page.getByRole('heading', { name: 'Name your household' }).waitFor();
@@ -80,7 +81,6 @@ try {
   await click('Run diagnostics');
   await page.waitForTimeout(75_000); // the agent collects the request with its next contact
   await shot('web-diagnostics');
-  await page.screenshot({ path: `${out}/web-diagnostics-full.jpg`, type: 'jpeg', quality: 88, fullPage: true });
 
   for (const [link, heading, file] of [
     ['Overview', 'Network overview', 'web-household-dashboard'],
@@ -114,10 +114,17 @@ try {
   // Platform roles can only be granted with database access
   const grant = spawnSync('npm', ['run', 'admin:grant', '-w', 'server', '--', email, 'admin'], {
     encoding: 'utf8',
-    env: { ...process.env, ...JSON.parse(readFileSync('.lab/secrets.json', 'utf8')), MONGODB_URI: 'mongodb://127.0.0.1:27118/homelink_lab' },
+    env: { ...process.env, ...JSON.parse(readFileSync('.lab/secrets.json', 'utf8')), NODE_ENV: 'development', MONGODB_URI: 'mongodb://127.0.0.1:27118/homelink_lab' },
   });
   if (grant.status !== 0) throw new Error('grant failed: ' + grant.stderr);
+  await context.clearCookies(); // a new role asks for a new sign-in
+  await page.goto(WEB + '/login');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await click('Sign in');
+  await page.getByRole('heading', { name: 'Network overview' }).waitFor();
   await page.goto(WEB + '/admin');
+  await page.getByRole('heading', { level: 1 }).waitFor();
   await page.waitForTimeout(3000);
   await shot('web-administration');
 } catch (e) {
