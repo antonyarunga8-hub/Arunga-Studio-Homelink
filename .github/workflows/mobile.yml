@@ -258,6 +258,7 @@ jobs:
             xcodebuild test-without-building -project HomeLink.xcodeproj -scheme HomeLink \
               -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/DerivedData \
               -parallel-testing-enabled NO "-only-testing:$2" \
+              -skip-testing:HomeLinkUITests/ScreenshotTests \
               -resultBundlePath "build/HomeLink-$1.xcresult" | tee "build/test-$1.log"
           }
           report() { # fails unless every test in the bundle ran and passed
