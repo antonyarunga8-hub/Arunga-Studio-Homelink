@@ -23,8 +23,7 @@ struct AuthView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Eyebrow("ArungaStudio")
-                Text("Home Link").font(.largeTitle.weight(.semibold))
+                BrandLogo()
                 if expired {
                     Text("Your session ended. Please sign in again.")
                         .font(.footnote).padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -58,7 +57,7 @@ struct AuthView: View {
                     }
                     .font(.subheadline)
                 }
-                Text("Home Link monitors your home network through a gateway you pair. It never opens your router to the internet.")
+                Text("HomeLink monitors your home network through a gateway you pair. It never opens your router to the internet.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .padding(24)
@@ -107,6 +106,7 @@ struct OnboardingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                BrandLogo().padding(.bottom, 8)
                 Eyebrow("Welcome")
                 Text("Set up your household").font(.title.weight(.semibold))
                 GlassCard {

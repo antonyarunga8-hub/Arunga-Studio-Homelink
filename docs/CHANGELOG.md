@@ -2,7 +2,18 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/). Dates in UTC.
 
-## Unreleased — branch `phase-2/platform`
+## Unreleased
+
+### Brand and documentation, 2027-01-01
+- **Name**: written "HomeLink" everywhere.
+- **Logo**: new logo, app icons, launch screens and browser icons on web, Android and iOS
+  ([guidelines](branding/BRAND_GUIDELINES.md)). The iOS app had no icon before.
+- **Android**: headings on the dark theme were black and could not be read; fixed, with a test.
+  The "Diagnostics" tab label no longer breaks over two lines.
+- **iOS**: the role under the household name is readable on the dark theme.
+- **Alerts**: "1 device found" instead of "1 devices found".
+- **Documentation**: new README, diagrams, and [real screenshots](visual-documentation/SCREENSHOT_CATALOGUE.md)
+  taken by a GitHub workflow.
 
 ### Phase 3, from 2026-12-30
 Status: [PHASE_3_MASTER_TRACKER.md](PHASE_3_MASTER_TRACKER.md).

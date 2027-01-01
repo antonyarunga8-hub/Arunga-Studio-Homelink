@@ -215,7 +215,7 @@ export function buildOpenApi(version: string) {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'ArungaStudio Home Link API',
+      title: 'ArungaStudio HomeLink API',
       version,
       description:
         'Generated from server/src/openapi.ts and the Zod schemas in packages/contracts (the source of truth). ' +

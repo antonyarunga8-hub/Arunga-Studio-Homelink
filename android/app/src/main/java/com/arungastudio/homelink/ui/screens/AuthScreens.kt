@@ -71,8 +71,7 @@ fun AuthScreen(expired: Boolean, vm: AuthViewModel = hiltViewModel()) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).imePadding(),
         verticalArrangement = Arrangement.Center,
     ) {
-        Eyebrow("ArungaStudio")
-        Text("Home Link", style = MaterialTheme.typography.headlineSmall)
+        BrandLogo()
         Spacer(Modifier.height(24.dp))
         if (expired) {
             OfflineNotice("Your session ended. Please sign in again.")
@@ -135,7 +134,7 @@ fun AuthScreen(expired: Boolean, vm: AuthViewModel = hiltViewModel()) {
             }
         }
         Spacer(Modifier.height(16.dp))
-        Muted("Home Link monitors your home network through a gateway you pair. It never opens your router to the internet.")
+        Muted("HomeLink monitors your home network through a gateway you pair. It never opens your router to the internet.")
     }
 }
 
@@ -185,7 +184,11 @@ fun OnboardingScreen(onCreated: (String) -> Unit, onSignOut: () -> Unit, onCance
     var name by rememberSaveable { mutableStateOf("") }
     var invite by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).imePadding(), verticalArrangement = Arrangement.Center) {
-        if (onCancel == null) ScreenTitle("Set up your household", "Welcome") else ScreenTitle("Add a household")
+        if (onCancel == null) {
+            BrandLogo()
+            Spacer(Modifier.height(24.dp))
+            ScreenTitle("Set up your household", "Welcome")
+        } else ScreenTitle("Add a household")
         GlassCard {
             Muted("A household holds your gateways, devices and the people who can see them. You will be its owner.")
             Spacer(Modifier.height(12.dp))

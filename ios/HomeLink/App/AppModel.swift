@@ -184,7 +184,7 @@ final class AppModel {
             }
             return
         }
-        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock Home Link") { ok, _ in
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock HomeLink") { ok, _ in
             Task { @MainActor in if ok { self.unlocked = true } }
         }
     }

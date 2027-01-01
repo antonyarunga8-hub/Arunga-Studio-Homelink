@@ -113,7 +113,7 @@ class LogicTest {
 
     @Test
     fun sessionsAreDescribedReadably() {
-        assertEquals("Home Link app on Android", describeAgent("HomeLink-Android/0.1.0 (Android 15)"))
+        assertEquals("HomeLink app on Android", describeAgent("HomeLink-Android/0.1.0 (Android 15)"))
         assertEquals("Chrome on Windows", describeAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"))
         assertEquals("Unknown device", describeAgent(null))
     }

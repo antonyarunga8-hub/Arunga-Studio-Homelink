@@ -1,5 +1,5 @@
 #!/bin/sh /etc/rc.common
-# procd service for the Home Link gateway agent.
+# procd service for the HomeLink gateway agent.
 # Install: copy to /etc/init.d/homelink-agent, chmod +x, then
 #   /etc/init.d/homelink-agent enable && /etc/init.d/homelink-agent start
 # The agent must be enrolled first (homelink-agent enroll ...).

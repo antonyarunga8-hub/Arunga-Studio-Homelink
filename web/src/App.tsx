@@ -24,7 +24,7 @@ function Splash() {
   return (
     <div role="status" className="flex min-h-dvh items-center justify-center">
       <Logo className="h-12 w-12 animate-pulse" />
-      <span className="sr-only">Loading Home Link…</span>
+      <span className="sr-only">Loading HomeLink…</span>
     </div>
   );
 }
@@ -36,7 +36,7 @@ function Unreachable() {
     <main className="flex min-h-dvh items-center justify-center p-4">
       <div role="alert" className="glass flex max-w-md flex-col items-start gap-3 p-6">
         <Logo className="h-10 w-10" />
-        <h1 className="text-lg font-semibold">Home Link cannot be reached</h1>
+        <h1 className="text-lg font-semibold">HomeLink cannot be reached</h1>
         <p className="text-sm text-muted">Check your internet connection. You have not been signed out, and this page tries again when your connection returns.</p>
         <Button onClick={retry}>Try again</Button>
       </div>

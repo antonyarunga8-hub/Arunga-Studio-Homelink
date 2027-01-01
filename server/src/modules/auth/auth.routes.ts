@@ -83,7 +83,7 @@ async function sendVerificationEmail(env: Env, user: UserDoc) {
     to: user.email,
     kind: 'email_verify',
     token,
-    subject: 'Confirm your email for ArungaStudio Home Link',
+    subject: 'Confirm your email for HomeLink',
     text: `Confirm your email address: ${env.APP_BASE_URL}/verify-email#token=${token}\nThis link expires in 48 hours.`,
   });
   return true;
@@ -191,7 +191,7 @@ export function authRoutes(env: Env): Router {
         to: user.email,
         kind: 'password_reset',
         token,
-        subject: 'Reset your ArungaStudio Home Link password',
+        subject: 'Reset your HomeLink password',
         text: `Reset your password: ${env.APP_BASE_URL}/reset-password#token=${token}\nThis link expires in 30 minutes. If you did not ask for this, ignore this email.`,
       });
       await audit(req, { actorType: 'user', actorId: user._id, actorLabel: user.email, action: 'auth.password_reset.request', outcome: 'success' });

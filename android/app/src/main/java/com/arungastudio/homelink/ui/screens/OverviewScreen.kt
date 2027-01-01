@@ -67,7 +67,7 @@ fun OverviewScreen(householdId: String, onDevices: () -> Unit, onGateways: () ->
                         item {
                             EmptyState(
                                 "No gateway paired yet",
-                                "Home Link needs a gateway agent running on your router or a computer on your network before it can show anything.",
+                                "HomeLink needs a gateway agent running on your router or a computer on your network before it can show anything.",
                             ) { if (o.household.can("gateways.enroll")) Button(onClick = onGateways) { Text("Pair a gateway") } }
                         }
                     } else {

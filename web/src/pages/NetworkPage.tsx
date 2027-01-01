@@ -7,7 +7,7 @@ import { useCurrentHousehold } from '../lib/household';
 import { useGateways, useIncidents, useNetworkSummary, useTelemetry } from '../lib/queries';
 
 export const INCIDENT_LABELS: Record<IncidentDto['kind'], { title: string; explain: string }> = {
-  gateway_offline: { title: 'Gateway offline', explain: 'The gateway stopped reporting to Home Link. Its power, its connection or the agent may be down.' },
+  gateway_offline: { title: 'Gateway offline', explain: 'The gateway stopped reporting to HomeLink. Its power, its connection or the agent may be down.' },
   internet_outage: { title: 'Internet outage', explain: 'The gateway could not reach any of the test servers on the internet.' },
   dns_failure: { title: 'DNS failure', explain: 'The gateway could not look up names. Websites may fail to load even though the link is up.' },
   latency_degraded: { title: 'High latency', explain: 'Connections took longer than 250 ms to set up. Calls and games may feel laggy.' },

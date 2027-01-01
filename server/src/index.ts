@@ -14,7 +14,7 @@ async function main() {
   registerBackgroundJobs();
   if (env.JOBS_ENABLED) startJobs();
   const server = app.listen(env.PORT, () => {
-    logger.info({ port: env.PORT, authProvider: env.AUTH_PROVIDER, devGateways: env.ALLOW_DEV_GATEWAYS }, 'Home Link API listening');
+    logger.info({ port: env.PORT, authProvider: env.AUTH_PROVIDER, devGateways: env.ALLOW_DEV_GATEWAYS }, 'HomeLink API listening');
   });
 
   const shutdown = (signal: string) => {

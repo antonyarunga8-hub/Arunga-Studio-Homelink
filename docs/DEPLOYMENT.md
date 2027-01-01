@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Web (`web/dist`) | Firebase Hosting (Spark) | SPA rewrite, CSP and security headers are in [`firebase.json`](../firebase.json) (not deployed). `connect-src` allows any `https:` origin because the API host is not chosen yet; narrow it to that host before release |
 | API (`server/dist`) | Render Free web service | Build `npm ci --include=dev && npm run build -w server` (with `NODE_ENV=production`, plain `npm ci` leaves out the build tools); start `npm start -w server`; health check `/health/ready` |
-| Database | MongoDB Atlas M0 | Replica set (transactions work); restrict network access; dedicated DB user with readWrite on the Home Link database only |
+| Database | MongoDB Atlas M0 | Replica set (transactions work); restrict network access; dedicated DB user with readWrite on the HomeLink database only |
 | Identity | Firebase Auth (optional) | `AUTH_PROVIDER=firebase`, service account through Render secret files |
 
 ## Steps (when approved)

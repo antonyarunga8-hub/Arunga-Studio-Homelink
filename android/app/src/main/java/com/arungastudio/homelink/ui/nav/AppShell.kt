@@ -14,7 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -107,7 +109,7 @@ fun AppShell(
                                 Icon(t.icon, contentDescription = null)
                             }
                         },
-                        label = { Text(t.label) },
+                        label = { Text(t.label, letterSpacing = 0.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = if (t.route == "alerts" && unread > 0) Modifier.background(Color.Transparent) else Modifier,
                     )
                 }
@@ -164,7 +166,7 @@ fun MoreScreen(household: HouseholdDto, onOpen: (String) -> Unit) {
         item { MoreRow("Gateways", "Pair, check and remove gateways", Icons.Filled.Router) { onOpen("gateways") } }
         item { MoreRow("Members & access", "Who can see this household, and their roles", Icons.Filled.Group) { onOpen("members") } }
         item { MoreRow("Account & security", "Profile, password, sessions, your data", Icons.Filled.Person) { onOpen("account") } }
-        item { Muted("Household settings, alert preferences and the activity log are in the Home Link web app.") }
+        item { Muted("Household settings, alert preferences and the activity log are in the HomeLink web app.") }
     }
 }
 

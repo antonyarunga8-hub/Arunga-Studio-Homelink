@@ -66,7 +66,7 @@ describe('session', () => {
     const h = app('owner', [device()]);
     stub((p, m) => (online ? h(p, m) : 'offline'));
     open('/h/h1/devices');
-    expect(await screen.findByText('Home Link cannot be reached')).toBeInTheDocument();
+    expect(await screen.findByText('HomeLink cannot be reached')).toBeInTheDocument();
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
     online = true;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -76,7 +76,7 @@ describe('session', () => {
   it('treats a server error during refresh as unreachable, a refusal as signed out', async () => {
     stub(() => ({ status: 503, body: { error: { code: 'unavailable', message: 'x' } } }));
     const view = open('/');
-    expect(await screen.findByText('Home Link cannot be reached')).toBeInTheDocument();
+    expect(await screen.findByText('HomeLink cannot be reached')).toBeInTheDocument();
     view.unmount();
     stub(() => refused);
     open('/');

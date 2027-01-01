@@ -22,7 +22,7 @@ actor TokenRefresher {
     }
 }
 
-/// Talks to the Home Link API. The access token lives in memory only; the
+/// Talks to the HomeLink API. The access token lives in memory only; the
 /// refresh token lives in the Keychain.
 @MainActor
 final class APIClient {
@@ -117,7 +117,7 @@ final class APIClient {
             guard ok else {
                 // A rejected refresh forgets the token. If it is still here the server gave no answer: stay signed in.
                 if hasRefreshToken {
-                    throw APIError(code: "offline", message: "Can't reach Home Link. Check your connection and try again.", status: 0)
+                    throw APIError(code: "offline", message: "Can't reach HomeLink. Check your connection and try again.", status: 0)
                 }
                 onSessionLost?()
                 throw APIError(code: "unauthorized", message: "Your session ended. Please sign in again.", status: 401)
@@ -155,7 +155,7 @@ final class APIClient {
             let (data, res) = try await session.data(for: req)
             return (data, (res as? HTTPURLResponse)?.statusCode ?? 0)
         } catch {
-            throw APIError(code: "offline", message: "Can't reach Home Link. Check your connection and try again.", status: 0)
+            throw APIError(code: "offline", message: "Can't reach HomeLink. Check your connection and try again.", status: 0)
         }
     }
 

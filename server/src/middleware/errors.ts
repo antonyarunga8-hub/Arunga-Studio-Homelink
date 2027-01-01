@@ -42,7 +42,7 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   }
   if (DATABASE_UNAVAILABLE.has(name ?? '') || /buffering timed out/.test(message ?? '')) {
     logger.error({ err, requestId }, 'database unavailable');
-    res.status(503).json({ error: { code: 'unavailable', message: 'Home Link is temporarily unavailable. Try again shortly.', requestId } });
+    res.status(503).json({ error: { code: 'unavailable', message: 'HomeLink is temporarily unavailable. Try again shortly.', requestId } });
     return;
   }
   logger.error({ err, requestId }, 'unhandled error');

@@ -1,6 +1,6 @@
 # Product requirements
 
-Source: *ArungaStudio Home Link — Full-Stack Product & Launch Blueprint* and the master engineering prompt (2026-12-23).
+Source: *ArungaStudio HomeLink — Full-Stack Product & Launch Blueprint* and the master engineering prompt (2026-12-23).
 
 ## Vision
 A secure companion that lets homeowners and authorised household members understand, monitor and manage their home network remotely, through an authorised gateway — distinguishing clearly between what is observed, what is inferred, what hardware supports, and what is simulated.

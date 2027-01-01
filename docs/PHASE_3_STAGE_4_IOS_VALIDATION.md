@@ -67,11 +67,12 @@ server. **Do not commit these changes.** Choose the iPhone and press Run.
 | 12 | Alerts list, mark all read | Only this household changes. No push notifications: not implemented |
 | 13 | VoiceOver through sign-in, overview, devices, pairing, alerts; largest text size | Everything has a name; nothing cut off |
 | 14 | Export account data, share it, then delete the account | File opens; account is gone |
+| 15 | Open every tab, then Gateways and Members & access, for the first time after starting the app | Each appears within a second. On the CI simulator, which has no graphics chip, the first drawing took up to 20 seconds; **a real iPhone must show whether the app is slow or only the simulator** |
 
 ## Results
 
 | # | Date | iPhone, iOS version | Build commit | Result | Evidence |
 |---|---|---|---|---|---|
-| 1–14 | | | | NOT STARTED | |
+| 1–15 | | | | NOT STARTED | |
 
 **Passed when** tests 1 to 14 pass on a named iPhone. Signing for distribution and the App Store are separate.

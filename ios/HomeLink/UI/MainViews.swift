@@ -61,7 +61,8 @@ private struct HouseholdToolbar: ViewModifier {
                     } label: {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(household.name).font(.headline)
-                            Text("Your role: \(HouseholdRole.label(household.role))").font(.caption).foregroundStyle(.secondary)
+                            Text("Your role: \(HouseholdRole.label(household.role))").font(.caption)
+                                .foregroundStyle(Color(uiColor: .secondaryLabel)) // .secondary would dim the button tint until unreadable
                         }
                     }
                     .accessibilityLabel("Household \(household.name). Switch household")
@@ -97,7 +98,7 @@ struct OverviewView: View {
                     RefreshProblem(message: refreshError) { Task { await load() } }
                     if o.hasDevelopmentData { DevDataBanner() }
                     if o.gateways.isEmpty {
-                        EmptyCard(title: "No gateway paired yet", message: "Home Link needs a gateway agent running on your router or a computer on your network before it can show anything." + (household.can("gateways.enroll") ? " Pair one under More → Gateways." : " Someone who manages this household can pair one."))
+                        EmptyCard(title: "No gateway paired yet", message: "HomeLink needs a gateway agent running on your router or a computer on your network before it can show anything." + (household.can("gateways.enroll") ? " Pair one under More → Gateways." : " Someone who manages this household can pair one."))
                     } else {
                         health(o)
                         metrics(o)
@@ -428,7 +429,7 @@ struct DiagnosticsView: View {
                             }
                             .padding(.top, 6)
                         }
-                        Text("Built-in rules engine (\(r.report.engine)). AI assistance: \(r.ai.available ? "available." : "not available — \(r.ai.reason ?? "no AI provider is configured").")")
+                        Text("Built-in rules engine (\(r.report.engine)). AI assistance: \(r.ai.available ? "available." : "not available — \(r.ai.reason ?? "no AI provider is configured.")")")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if household.can("diagnostics.run") { runCard }

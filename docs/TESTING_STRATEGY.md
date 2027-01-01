@@ -29,6 +29,24 @@ node scripts/e2e-journeys.mjs <agent> <empty-dir>   # API running with ALLOW_DEV
 Point `MONGOMS_SYSTEM_BINARY` at an existing `mongod` to skip the MongoDB
 download in API tests.
 
+## Results after the brand work, 2027-01-01
+
+GitHub CI on `06aa619`, pull request 4: [web, API and agent](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/53161260288), [mobile](https://github.com/antonyarunga8-hub/Arunga-Studio-Homelink/actions/runs/53161260279).
+
+| Check | Result |
+| --- | --- |
+| Contracts | 26 of 26 passed |
+| API, temporary MongoDB | 102 of 102 passed |
+| Web components; type check; build | 29 of 29 passed; clean; built |
+| Gateway agent, and presence on Linux | All packages passed; no known vulnerabilities |
+| Android unit tests, lint, debug and release apps | Passed |
+| Android UI tests on an emulator | 5 of 5 passed. New: text on the background can be read in both themes |
+| iOS on a simulator | 18 unit, 1 UI and 2 reinstall tests passed; the iPhone build compiles |
+
+On the development PC the API tests could not all run that day, because the PC was out of memory. The results above are
+from GitHub. Android font colours on the dark theme had passed every earlier check while headings were black: only looking
+at real screens showed it.
+
 ## Tests as of the readiness audit
 
 **Correction, 2026-12-31: green checks hid failed iOS tests.** Job settings in

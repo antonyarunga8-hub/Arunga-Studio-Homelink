@@ -50,7 +50,7 @@ function InviteForm({ householdId, actorRole, onCreated }: { householdId: string
         type="email"
         value={email}
         onChange={(e) => setEmail(e.target.value)}
-        hint="Only an account with this email can accept. Home Link cannot check yet who owns an address, so still share the link privately."
+        hint="Only an account with this email can accept. HomeLink cannot check yet who owns an address, so still share the link privately."
       />
       <Select label="Expires in" name="hours" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
         <option value={24}>1 day</option>
@@ -73,7 +73,7 @@ function NewInvitationLink({ invitation, onClose }: { invitation: InvitationDto;
   return (
     <div role="status" className="mt-4 grid gap-3 rounded-xl border border-accent/30 bg-accent/10 p-4">
       <p className="text-sm">
-        <strong>Share this link privately.</strong> It is shown only once and works until {dateTime(invitation.expiresAt)}. Home Link
+        <strong>Share this link privately.</strong> It is shown only once and works until {dateTime(invitation.expiresAt)}. HomeLink
         does not send invitation emails yet.
       </p>
       <div className="flex flex-wrap items-center gap-3">
@@ -242,7 +242,7 @@ export function MembersPage() {
               </div>
             ))}
           </dl>
-          <p className="mt-4 text-xs text-muted">Permissions are enforced by the Home Link server for every request, not only hidden in this app.</p>
+          <p className="mt-4 text-xs text-muted">Permissions are enforced by the HomeLink server for every request, not only hidden in this app.</p>
         </Section>
       </div>
 

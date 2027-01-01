@@ -121,8 +121,8 @@ private fun PairCard(enrollment: EnrollmentDto?, busy: Boolean, onPair: (String)
     GlassCard {
         Eyebrow("Pair a gateway")
         if (enrollment == null) {
-            Muted("Creates a one-time pairing code, valid for 15 minutes. Run the Home Link agent on your router or an always-on computer and enter the code there.")
-            Muted("Once paired, members of this household can see the devices on this network, including devices used by other people at home. Let them know, and use Home Link only on networks you are responsible for.")
+            Muted("Creates a one-time pairing code, valid for 15 minutes. Run the HomeLink agent on your router or an always-on computer and enter the code there.")
+            Muted("Once paired, members of this household can see the devices on this network, including devices used by other people at home. Let them know, and use HomeLink only on networks you are responsible for.")
             OutlinedTextField(name, { name = it.take(60) }, label = { Text("Gateway name") }, placeholder = { Text("e.g. Living-room router") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             Button(onClick = { onPair(name) }, enabled = name.isNotBlank() && !busy) { Text("Create pairing code") }

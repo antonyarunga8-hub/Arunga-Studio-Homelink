@@ -25,6 +25,7 @@ import com.arungastudio.homelink.data.auth.SessionState
 import com.arungastudio.homelink.data.repo.Prefs
 import com.arungastudio.homelink.ui.AppViewModel
 import com.arungastudio.homelink.ui.UiState
+import com.arungastudio.homelink.ui.components.BrandLogo
 import com.arungastudio.homelink.ui.components.ErrorState
 import com.arungastudio.homelink.ui.components.LoadingState
 import com.arungastudio.homelink.ui.components.Muted
@@ -114,7 +115,7 @@ class MainActivity : FragmentActivity() {
         })
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock Home Link")
+                .setTitle("Unlock HomeLink")
                 .setAllowedAuthenticators(LOCK_AUTHENTICATORS)
                 .build(),
         )
@@ -180,7 +181,9 @@ class MainActivity : FragmentActivity() {
 @Composable
 private fun LockScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Home Link is locked")
+        BrandLogo()
+        Spacer(Modifier.height(24.dp))
+        Text("HomeLink is locked")
         Muted("Unlock with your fingerprint, face or screen lock.")
         Spacer(Modifier.height(16.dp))
         Button(onClick = onUnlock) { Text("Unlock") }

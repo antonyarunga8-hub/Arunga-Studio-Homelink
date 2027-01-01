@@ -73,7 +73,7 @@ const envSchema = z
       }
     }
     if (env.ENABLE_GENERAL_PAYMENTS) {
-      ctx.addIssue({ code: 'custom', path: ['ENABLE_GENERAL_PAYMENTS'], message: 'Payments are not approved for Home Link' });
+      ctx.addIssue({ code: 'custom', path: ['ENABLE_GENERAL_PAYMENTS'], message: 'Payments are not approved for HomeLink' });
     }
     if (env.AUTH_PROVIDER === 'firebase' && !env.FIREBASE_PROJECT_ID) {
       ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'Required when AUTH_PROVIDER=firebase' });

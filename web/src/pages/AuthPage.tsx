@@ -61,7 +61,7 @@ export function LoginPage() {
   });
   const { register, handleSubmit, formState } = useForm<LoginInput>({ resolver: zodResolver(loginSchema) });
   return (
-    <Shell title="Sign in" subtitle="Welcome back to Home Link.">
+    <Shell title="Sign in" subtitle="Welcome back to HomeLink.">
       {expired && (
         <p role="status" className="mb-4 rounded-xl border border-warn/40 bg-warn/10 px-3 py-2 text-sm">
           Your session ended. Please sign in again.
@@ -93,7 +93,7 @@ export function LoginPage() {
           Forgot your password?
         </Link>
         <p className="text-sm text-muted">
-          New to Home Link?{' '}
+          New to HomeLink?{' '}
           <Link className="font-medium text-accent underline-offset-4 hover:underline" to="/register" state={location.state}>
             Create an account
           </Link>
@@ -109,7 +109,7 @@ export function RegisterPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const { register, handleSubmit, formState } = useForm<RegisterInput>({ resolver: zodResolver(registerSchema) });
   return (
-    <Shell title="Create your account" subtitle="Set up Home Link for your household.">
+    <Shell title="Create your account" subtitle="Set up HomeLink for your household.">
       <form
         noValidate
         className="grid gap-4"

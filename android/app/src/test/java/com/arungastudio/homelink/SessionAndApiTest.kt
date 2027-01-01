@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Session and API client behaviour against a local MockWebServer that plays
- * the Home Link API. These are unit tests of the client; the real server is
+ * the HomeLink API. These are unit tests of the client; the real server is
  * covered by the server's own integration tests.
  */
 class SessionAndApiTest {

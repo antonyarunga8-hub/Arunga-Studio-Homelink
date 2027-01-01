@@ -66,7 +66,7 @@ async function toError(res: Response): Promise<ApiRequestError> {
   );
 }
 
-const unreachable = () => new ApiRequestError(0, 'network', 'Cannot reach Home Link. Check your connection.');
+const unreachable = () => new ApiRequestError(0, 'network', 'Cannot reach HomeLink. Check your connection.');
 
 /**
  * Refresh tokens work once, so two tabs must not refresh at the same moment:

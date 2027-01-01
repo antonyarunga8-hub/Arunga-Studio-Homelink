@@ -3,7 +3,7 @@ import { HttpError, unauthorized } from '../../lib/errors';
 
 /**
  * Firebase Authentication identity verification. Firebase handles identity
- * only; Home Link keeps its own authorization (households, roles) in MongoDB.
+ * only; HomeLink keeps its own authorization (households, roles) in MongoDB.
  *
  * Credentials come from GOOGLE_APPLICATION_CREDENTIALS / the platform's
  * secret store — never from the repository.

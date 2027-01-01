@@ -146,7 +146,7 @@ export async function evaluateTelemetry(
 
 /**
  * Rebuilds internet outages from reports a gateway saved while it could not
- * reach Home Link. During an outage nothing arrives, and the first live report
+ * reach HomeLink. During an outage nothing arrives, and the first live report
  * afterwards says "reachable", so without this step the outage would exist only
  * in the telemetry history.
  *

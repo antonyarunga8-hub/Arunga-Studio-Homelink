@@ -41,7 +41,7 @@ export function OverviewPage() {
             ) : undefined
           }
         >
-          Home Link reads your network through a gateway agent running on your router or a small Linux device. Nothing is shown until
+          HomeLink reads your network through a gateway agent running on your router or a small Linux device. Nothing is shown until
           a gateway sends real measurements.
           {!canPair && ' Ask the household owner to pair one.'}
         </EmptyState>

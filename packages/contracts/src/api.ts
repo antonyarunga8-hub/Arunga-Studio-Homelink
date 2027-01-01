@@ -173,7 +173,7 @@ export interface DeviceDto {
   /**
    * How this device's identity is known: `simulated` (development data),
    * `labelled` (a household member named it) or `discovered` (only what the
-   * router reported). Home Link never infers who owns a device.
+   * router reported). HomeLink never infers who owns a device.
    */
   identity: 'simulated' | 'labelled' | 'discovered';
   group: string | null;

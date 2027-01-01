@@ -3,7 +3,7 @@ import { logger } from './logger';
 /**
  * Outbound email abstraction.
  *
- * No email provider is configured for Home Link yet, so there are two modes:
+ * No email provider is configured for HomeLink yet, so there are two modes:
  *  - `none`: messages are NOT delivered. Flows that need email (password
  *    reset, email verification, invitation by email) report that delivery is
  *    unavailable. Default, and the only mode allowed in production until a

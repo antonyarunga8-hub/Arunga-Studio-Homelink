@@ -353,7 +353,7 @@ describe('honest device and network state', () => {
   });
 });
 
-describe('outages recorded while the gateway could not reach Home Link', () => {
+describe('outages recorded while the gateway could not reach HomeLink', () => {
   const down = (m: number) => {
     const p = telemetryPayload({ reachable: false, observedAt: minutesAgo(m) });
     return { ...p, internet: { ...p.internet, packetLossPct: 100, medianLatencyMs: undefined } };

@@ -72,7 +72,7 @@ fun Throwable.toApiException(): ApiException = when (this) {
             else -> ApiException("http_${code()}", "The server could not complete the request (${code()}).", code())
         }
     }
-    is IOException -> ApiException("offline", "Can't reach Home Link. Check your connection and try again.", 0)
+    is IOException -> ApiException("offline", "Can't reach HomeLink. Check your connection and try again.", 0)
     is kotlinx.serialization.SerializationException -> ApiException("bad_response", "The server sent a response this app version does not understand.", 0)
     else -> ApiException("unknown", message ?: "Something went wrong.", 0)
 }

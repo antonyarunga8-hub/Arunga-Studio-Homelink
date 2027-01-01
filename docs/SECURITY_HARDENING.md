@@ -35,7 +35,7 @@ What is configured in code, and what an operator must configure at deployment.
   `ENABLE_GENERAL_PAYMENTS=false`, `VITE_ENABLE_PAYMENTS=false`.
 * `CORS_ORIGINS` = the exact web origin(s). `COOKIE_SAMESITE=none` only if the
   web app and API are on different sites (requires HTTPS).
-* MongoDB Atlas: a database user limited to the Home Link database; IP access
+* MongoDB Atlas: a database user limited to the HomeLink database; IP access
   list restricted to the API host's egress where the plan allows.
 * Serve the API over HTTPS only (Render provides TLS).
 * Run `npm audit --omit=dev` and `govulncheck ./...` before each release.

@@ -6,7 +6,7 @@ struct Loaded<T> {
     let cachedAt: Date?
 }
 
-/// Every Home Link call the app makes. Authorisation is enforced by the server.
+/// Every HomeLink call the app makes. Authorisation is enforced by the server.
 @MainActor
 final class HomeLinkService {
     let api: APIClient

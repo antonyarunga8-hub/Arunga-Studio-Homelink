@@ -41,7 +41,7 @@ final class LogicTests: XCTestCase {
     }
 
     func testSessionDescriptions() {
-        XCTAssertEqual(Format.describeAgent("HomeLink-iOS/0.1.0"), "Home Link app on iPhone")
+        XCTAssertEqual(Format.describeAgent("HomeLink-iOS/0.1.0"), "HomeLink app on iPhone")
         XCTAssertEqual(Format.describeAgent("Mozilla/5.0 (Windows NT 10.0) Chrome/131.0 Safari/537.36"), "Chrome on Windows")
     }
 

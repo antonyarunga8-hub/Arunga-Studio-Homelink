@@ -1,6 +1,6 @@
 # Security architecture
 
-Controls implemented on the `phase-2/platform` branch, with where they live. Configuration and deployment hardening: [SECURITY_HARDENING.md](SECURITY_HARDENING.md).
+Implemented controls, with where they live. Configuration and deployment hardening: [SECURITY_HARDENING.md](SECURITY_HARDENING.md).
 
 ## Identity and sessions
 - Passwords: scrypt (N=2^15, r=8, p=1), 12–128 chars; login always runs scrypt (dummy hash for unknown emails) to avoid user enumeration by timing. `server/src/lib/crypto.ts`

@@ -10,7 +10,7 @@ struct MoreView: View {
             NavigationLink { GatewaysView(household: household) } label: { Label("Gateways", systemImage: "wifi.router") }
             NavigationLink { MembersView(household: household) } label: { Label("Members & access", systemImage: "person.2") }
             NavigationLink { AccountView(user: user) } label: { Label("Account & security", systemImage: "person.crop.circle") }
-            Text("Household settings, alert preferences and the activity log are in the Home Link web app.").font(.footnote).foregroundStyle(.secondary)
+            Text("Household settings, alert preferences and the activity log are in the HomeLink web app.").font(.footnote).foregroundStyle(.secondary)
         }
         .navigationTitle("More")
     }
@@ -75,8 +75,8 @@ struct GatewaysView: View {
                 Text("homelink-agent enroll --api <server> --code \(e.enrollmentCode)").font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 Button("Done") { enrollment = nil }
             } else {
-                Text("Creates a one-time pairing code, valid for 15 minutes. Run the Home Link agent on your router or an always-on computer and enter the code there.").font(.subheadline).foregroundStyle(.secondary)
-                Text("Once paired, members of this household can see the devices on this network, including devices used by other people at home. Let them know, and use Home Link only on networks you are responsible for.").font(.footnote).foregroundStyle(.secondary)
+                Text("Creates a one-time pairing code, valid for 15 minutes. Run the HomeLink agent on your router or an always-on computer and enter the code there.").font(.subheadline).foregroundStyle(.secondary)
+                Text("Once paired, members of this household can see the devices on this network, including devices used by other people at home. Let them know, and use HomeLink only on networks you are responsible for.").font(.footnote).foregroundStyle(.secondary)
                 TextField("Gateway name, e.g. Living-room router", text: $newName).textFieldStyle(.roundedBorder)
                 Button("Create pairing code") { act { enrollment = try await model.service.createEnrollment(household.id, name: String(newName.prefix(60))) } }
                     .buttonStyle(.borderedProminent).disabled(busy || newName.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -234,7 +234,7 @@ struct MembersView: View {
             .buttonStyle(.borderedProminent).disabled(busy)
             if let link = createdLink {
                 Text("Share this link with the person you're inviting. It is shown only once and works for one person.").font(.caption).foregroundStyle(.secondary)
-                ShareLink(item: link, message: Text("Join \(household.name) on Home Link")) { Label("Share invitation", systemImage: "square.and.arrow.up") }
+                ShareLink(item: link, message: Text("Join \(household.name) on HomeLink")) { Label("Share invitation", systemImage: "square.and.arrow.up") }
             }
         }
         .onAppear { if !me.grantable.contains(inviteRole) { inviteRole = me.grantable.last ?? .viewer } }
@@ -350,7 +350,7 @@ struct AccountView: View {
                 }
                 if let exportFile { ShareLink(item: exportFile) { Label("Save or share the export", systemImage: "square.and.arrow.up") } }
                 Button("Delete account", role: .destructive) { deleting = true }
-            } header: { Text("Your data") } footer: { Text("Download a copy of the personal data Home Link holds about you, or delete your account.") }
+            } header: { Text("Your data") } footer: { Text("Download a copy of the personal data HomeLink holds about you, or delete your account.") }
         }
         .scrollContentBackground(.hidden)
         .background(BrandBackground())

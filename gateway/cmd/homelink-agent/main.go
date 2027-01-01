@@ -1,4 +1,4 @@
-// Command homelink-agent is the ArungaStudio Home Link gateway agent.
+// Command homelink-agent is the ArungaStudio HomeLink gateway agent.
 //
 //	homelink-agent enroll   --api URL --code XXXX-XXXX-XXXX --adapter openwrt|linux|development
 //	homelink-agent run      [--state DIR]
@@ -77,7 +77,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, `ArungaStudio Home Link gateway agent `+agent.Version+`
+	fmt.Fprintln(os.Stderr, `ArungaStudio HomeLink gateway agent `+agent.Version+`
 
 Commands:
   enroll        Pair this gateway with a household using a one-time code
@@ -104,8 +104,8 @@ func newAdapter(name string) (adapters.Adapter, error) {
 
 func cmdEnroll(args []string) error {
 	fs := flag.NewFlagSet("enroll", flag.ExitOnError)
-	api := fs.String("api", "", "Home Link API base URL, e.g. https://api.example.com")
-	code := fs.String("code", "", "one-time enrollment code from the Home Link app")
+	api := fs.String("api", "", "HomeLink API base URL, e.g. https://api.example.com")
+	code := fs.String("code", "", "one-time enrollment code from the HomeLink app")
 	adapterName := fs.String("adapter", "openwrt", "openwrt | linux | development")
 	state := fs.String("state", defaultStateDir(), "state directory (holds the private key)")
 	_ = fs.Parse(args)
@@ -153,7 +153,7 @@ func cmdEnroll(args []string) error {
 	}
 	fmt.Printf("Enrolled as gateway %s (%s adapter).\n", resp.GatewayID, ad.Kind())
 	if ad.Kind() == "development" {
-		fmt.Println("NOTE: development adapter — device data is SIMULATED and labelled as such in Home Link.")
+		fmt.Println("NOTE: development adapter — device data is SIMULATED and labelled as such in HomeLink.")
 	}
 	return nil
 }
@@ -296,6 +296,6 @@ func cmdDecommission(args []string) error {
 	if err := id.Decommission(); err != nil {
 		return err
 	}
-	fmt.Println("Local key and enrollment deleted. Also remove the gateway in the Home Link app to revoke it server-side.")
+	fmt.Println("Local key and enrollment deleted. Also remove the gateway in the HomeLink app to revoke it server-side.")
 	return nil
 }

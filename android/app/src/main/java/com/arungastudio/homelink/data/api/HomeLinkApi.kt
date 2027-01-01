@@ -13,7 +13,7 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.Streaming
 
-/** The Home Link REST API (v1). Every call is authorised and validated server-side. */
+/** The HomeLink REST API (v1). Every call is authorised and validated server-side. */
 interface HomeLinkApi {
     /* ---------- Auth ---------- */
     @POST("api/v1/auth/login") suspend fun login(@Body body: LoginRequest): AuthResponse

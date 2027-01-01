@@ -6,11 +6,11 @@ technical view see [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md).
 ```mermaid
 flowchart LR
   subgraph Home["A household's network"]
-    R["Router / LAN host<br/>Home Link agent"]
+    R["Router / LAN host<br/>HomeLink agent"]
     D["Phones, laptops, TVs…"]
     D -. DHCP / ARP / Wi-Fi state .-> R
   end
-  subgraph Cloud["Home Link service"]
+  subgraph Cloud["HomeLink service"]
     API["API (Express)"]
     DB[("MongoDB")]
     API --- DB

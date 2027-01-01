@@ -5,7 +5,7 @@ import { ALERT_THRESHOLDS } from './notifications';
 /**
  * Rule-based troubleshooting engine (`rules-v1`).
  *
- * It only reasons about measurements Home Link actually holds. Every finding
+ * It only reasons about measurements HomeLink actually holds. Every finding
  * separates the OBSERVATION (a fact with its numbers and time) from the
  * HYPOTHESIS (a likely cause), states a confidence, and lists safe steps a
  * person can take. It never claims a problem is fixed: only a later
@@ -81,7 +81,7 @@ export function troubleshoot(e: TroubleshootEvidence): TroubleshootReport {
       id: 'no_gateway',
       severity: 'info',
       title: 'No gateway connected',
-      observation: 'This household has no active gateway, so Home Link has no measurements.',
+      observation: 'This household has no active gateway, so HomeLink has no measurements.',
       hypothesis: null,
       confidence: 'high',
       steps: ['Pair a gateway from the Gateways page.'],
@@ -95,17 +95,17 @@ export function troubleshoot(e: TroubleshootEvidence): TroubleshootReport {
       id: 'gateway_unreachable',
       severity: e.gateway.status === 'offline' ? 'critical' : 'warning',
       title: e.gateway.status === 'offline' ? 'Gateway is offline' : 'Gateway reports are late',
-      observation: `The gateway last contacted Home Link ${ago}.`,
+      observation: `The gateway last contacted HomeLink ${ago}.`,
       hypothesis:
-        'The gateway may be powered off, its agent may have stopped, or the home internet connection may be down (the gateway reaches Home Link over that same connection).',
+        'The gateway may be powered off, its agent may have stopped, or the home internet connection may be down (the gateway reaches HomeLink over that same connection).',
       confidence: 'medium',
       steps: [
         'Check that the router or gateway device has power and its lights look normal.',
         'If other devices at home also cannot reach the internet, check the modem and your provider.',
-        'If only Home Link is affected, restart the Home Link agent on the gateway.',
+        'If only HomeLink is affected, restart the HomeLink agent on the gateway.',
       ],
     });
-    return done('Home Link cannot see the network right now because the gateway is not reporting.', false);
+    return done('HomeLink cannot see the network right now because the gateway is not reporting.', false);
   }
 
   if (!e.latest) {

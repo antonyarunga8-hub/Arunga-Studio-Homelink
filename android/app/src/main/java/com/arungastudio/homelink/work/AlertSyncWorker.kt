@@ -32,7 +32,7 @@ import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
 
 /**
- * Checks for new Home Link alerts about every 15 minutes (the shortest
+ * Checks for new HomeLink alerts about every 15 minutes (the shortest
  * interval Android allows for periodic work; the OS may defer it further to
  * save battery). This is polling, not push: push delivery needs Firebase Cloud
  * Messaging credentials that this project does not have yet.
@@ -73,7 +73,7 @@ class AlertSyncWorker @AssistedInject constructor(
                 }
                 val pending = PendingIntent.getActivity(applicationContext, n.id.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(n.title)
                     .setContentText(n.body)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(n.body))

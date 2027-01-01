@@ -1,4 +1,4 @@
-// Local Home Link server for testing with real hardware. Nothing is deployed or published.
+// Local HomeLink server for testing with real hardware. Nothing is deployed or published.
 // Usage: npm run build, then: npm run lab    (web app: npm run dev:web)
 // Data and generated secrets stay in .lab/ (git-ignored). Delete that folder to start again.
 // Development gateways are refused, so simulated devices cannot appear in the results.

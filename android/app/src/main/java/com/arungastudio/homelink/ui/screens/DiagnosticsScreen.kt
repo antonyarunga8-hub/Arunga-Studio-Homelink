@@ -134,7 +134,7 @@ private fun ReportCard(r: TroubleshootResponse) {
         Spacer(Modifier.height(10.dp))
         Muted(
             "Built-in rules engine (${r.report.engine}). AI assistance: " +
-                if (r.ai.available) "available." else "not available — ${r.ai.reason ?: "no AI provider is configured"}.",
+                if (r.ai.available) "available." else "not available — ${r.ai.reason ?: "no AI provider is configured."}",
         )
     }
 }

@@ -117,7 +117,7 @@ fun MembersScreen(household: HouseholdDto, vm: MembersViewModel = hiltViewModel(
                                     Button(onClick = {
                                         val send = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, "Join ${household.name} on Home Link: $link")
+                                            putExtra(Intent.EXTRA_TEXT, "Join ${household.name} on HomeLink: $link")
                                         }
                                         context.startActivity(Intent.createChooser(send, "Share invitation"))
                                     }) { Text("Share link") }
