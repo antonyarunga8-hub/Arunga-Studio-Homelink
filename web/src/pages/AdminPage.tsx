@@ -356,7 +356,7 @@ export function AdminPage() {
           <Badge tone="accent">Platform {role}</Badge>
         </div>
         <ButtonLink to="/" variant="ghost">
-          Back to Home Link
+          Back to HomeLink
         </ButtonLink>
       </header>
       {role === 'none' ? (

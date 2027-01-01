@@ -2,7 +2,7 @@
 
 | ID | Date | Decision | Reason |
 | --- | --- | --- | --- |
-| D-001 | 2026-12-23 | Build Home Link as a standalone monorepo (contracts, server, web, gateway) rather than inside the ArungaStudio platform repo | The target repository was empty; the master prompt forbids migrating the existing platform. Shared auth/brand conventions are documented for later integration. |
+| D-001 | 2026-12-23 | Build HomeLink as a standalone monorepo (contracts, server, web, gateway) rather than inside the ArungaStudio platform repo | The target repository was empty; the master prompt forbids migrating the existing platform. Shared auth/brand conventions are documented for later integration. |
 | D-002 | 2026-12-23 | Household-scoped REST paths (`/api/v1/home-link/households/:householdId/...`) instead of the blueprint's unscoped paths (`/api/v1/home-link/devices`) | Makes the tenant explicit in every request so authorisation can be checked before any handler runs. |
 | D-003 | 2026-12-23 | Non-members receive **404**, members lacking a permission receive **403** + audit | Prevents household ID enumeration while still recording denied attempts by legitimate members. |
 | D-004 | 2026-12-23 | Gateway transport is outbound HTTPS with Ed25519 request signing, not MQTT 5 / mTLS, for the first release | Render Free cannot host a durable MQTT broker and terminates TLS before the app, so client certificates cannot be verified. Signatures provide device identity, body integrity and replay protection over plain HTTPS. MQTT/mTLS stays on the roadmap and needs approved infrastructure. |

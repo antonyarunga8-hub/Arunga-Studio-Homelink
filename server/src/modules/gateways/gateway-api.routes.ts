@@ -30,7 +30,7 @@ import { HEARTBEAT_INTERVAL_SEC, TELEMETRY_INTERVAL_SEC } from '../dto';
 import { ingestTelemetry } from '../telemetry/ingest';
 import { assertRoomForGateway, Gateway, GatewayEnrollment } from './gateway.models';
 
-/** Machine-to-machine API used only by Home Link gateway agents. */
+/** Machine-to-machine API used only by HomeLink gateway agents. */
 export function gatewayApiRoutes(env: Env): Router {
   const r = Router();
   /** Runs after the signature check, so nobody can use up another gateway's allowance. */

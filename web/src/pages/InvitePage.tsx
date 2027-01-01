@@ -79,7 +79,7 @@ export function InvitePage() {
               {error}
             </p>
             <Link className="text-sm font-medium text-accent underline-offset-4 hover:underline" to="/">
-              Go to Home Link
+              Go to HomeLink
             </Link>
           </>
         ) : !preview ? (

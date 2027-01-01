@@ -6,7 +6,7 @@
 |---|---|---|
 | Exits at start with `Invalid environment` | Missing or unsafe variable | The message names it. See [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md). |
 | `/health/ready` returns 503 | MongoDB unreachable | Check `MONGODB_URI`, Atlas IP access list, cluster status. |
-| Web app shows "Cannot reach Home Link" | API down, wrong `VITE_API_BASE_URL`, or CORS | Check `/health/live` and `/health/ready`; make sure the web origin is in `CORS_ORIGINS`. |
+| Web app shows "Cannot reach HomeLink" | API down, wrong `VITE_API_BASE_URL`, or CORS | Check `/health/live` and `/health/ready`; make sure the web origin is in `CORS_ORIGINS`. |
 | Signed out every few minutes in the browser | Refresh cookie not stored | Cross-site deployments need HTTPS and `COOKIE_SAMESITE=none`. |
 | "Too many requests" | Rate limit | Wait for the window (15 min for login). Behind more than one proxy, raise `TRUST_PROXY` so limits apply per client, not per proxy. |
 | Account locked | 10 failed logins | Wait 15 minutes, or reset the password. |

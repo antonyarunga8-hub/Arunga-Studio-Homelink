@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ArungaStudio Home Link design tokens (RGB triplets for Tailwind alpha support). */
+/* ArungaStudio HomeLink design tokens (RGB triplets for Tailwind alpha support). */
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;

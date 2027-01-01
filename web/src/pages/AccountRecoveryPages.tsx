@@ -37,7 +37,7 @@ export function ForgotPasswordPage() {
       ) : result === 'unavailable' ? (
         <div className="grid gap-4" role="status">
           <p>
-            Email delivery is not set up on this Home Link server yet, so no reset link could be sent. Contact ArungaStudio support to
+            Email delivery is not set up on this HomeLink server yet, so no reset link could be sent. Contact ArungaStudio support to
             recover your account.
           </p>
           {back}
@@ -140,7 +140,7 @@ export function VerifyEmailPage() {
         {state === 'done' && <p>Your email address is verified.</p>}
         {state === 'failed' && <p className="text-bad">{message} You can request a new link from your account settings.</p>}
         <Link className="text-sm font-medium text-accent underline-offset-4 hover:underline" to="/">
-          Continue to Home Link
+          Continue to HomeLink
         </Link>
       </div>
     </Shell>

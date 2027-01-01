@@ -67,7 +67,7 @@ function Preferences({ householdId }: { householdId: string }) {
       <p className="text-xs text-muted">
         Alerts fire when latency stays above {ALERT_THRESHOLDS.latencyDegradedMs} ms, probe loss reaches {ALERT_THRESHOLDS.packetLossHighPct}%, or a
         gateway is silent for {ALERT_THRESHOLDS.gatewayOfflineAfterSec / 60} minutes. The same alert repeats at most every {ALERT_THRESHOLDS.cooldownSec / 60}{' '}
-        minutes. Notifications appear in Home Link only; email and phone push delivery are not available yet.
+        minutes. Notifications appear in HomeLink only; email and phone push delivery are not available yet.
       </p>
       <InlineError error={save.error} />
       {save.isSuccess && !dirty && <p role="status" className="text-sm text-ok">Preferences saved.</p>}

@@ -34,7 +34,7 @@ scp -O bin/homelink-agent-linux-arm64 root@192.168.1.1:/usr/bin/homelink-agent
 ssh root@192.168.1.1 chmod +x /usr/bin/homelink-agent
 ```
 
-In Home Link: **Gateways → Pair a gateway**, enter a name, copy the code
+In HomeLink: **Gateways → Pair a gateway**, enter a name, copy the code
 (valid 15 minutes). On the router:
 
 ```bash
@@ -75,7 +75,7 @@ systemd unit running `homelink-agent run --state /etc/homelink`.
 
 ## Development (adapter `development`)
 
-For trying Home Link without a router: device inventory is **simulated** and
+For trying HomeLink without a router: device inventory is **simulated** and
 labelled as such everywhere. Internet probes are real measurements from the
 machine running it. The server refuses development gateways when
 `ALLOW_DEV_GATEWAYS=false` (required in production).

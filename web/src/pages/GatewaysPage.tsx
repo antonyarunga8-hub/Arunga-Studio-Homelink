@@ -51,7 +51,7 @@ function PairingPanel({ householdId, onClose }: { householdId: string; onClose: 
             <option value="linux">Linux computer or Raspberry Pi</option>
           </Select>
           <p className="text-sm text-muted">
-            Once paired, members of this household can see the devices on this network, including devices used by other people at home. Let them know, and use Home Link only on networks you are responsible for.
+            Once paired, members of this household can see the devices on this network, including devices used by other people at home. Let them know, and use HomeLink only on networks you are responsible for.
           </p>
           {create.isError && <p role="alert" className="text-sm text-bad">{create.error.message}</p>}
           <div className="flex gap-3">
@@ -82,7 +82,7 @@ function PairingPanel({ householdId, onClose }: { householdId: string; onClose: 
             </p>
           </div>
           <ol className="grid max-w-prose list-decimal gap-2 pl-5 text-sm text-muted">
-            <li>Install the Home Link agent on your OpenWrt router or Linux gateway.</li>
+            <li>Install the HomeLink agent on your OpenWrt router or Linux gateway.</li>
             <li>Run this command on the gateway. It creates a device key that never leaves the gateway.</li>
           </ol>
           <div className="flex flex-wrap items-center gap-3">
@@ -173,7 +173,7 @@ export function GatewaysPage() {
       <RefreshProblem query={gateways} />
       {pairing && <PairingPanel householdId={householdId} onClose={() => setParams({})} />}
       {gateways.data.length === 0 && !pairing ? (
-        <EmptyState title="No gateways yet">A gateway is the secure bridge between your router and Home Link.</EmptyState>
+        <EmptyState title="No gateways yet">A gateway is the secure bridge between your router and HomeLink.</EmptyState>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {gateways.data.map((g) => (
@@ -274,13 +274,13 @@ function GatewayCard({
       </div>
       {g.status === 'offline' && (
         <p role="status" className="mt-4 rounded-xl border border-bad/30 bg-bad/10 px-3 py-2 text-sm">
-          Home Link has not heard from this gateway since {g.lastSeenAt ? dateTime(g.lastSeenAt) : 'it was paired'}. Check that it has power and
+          HomeLink has not heard from this gateway since {g.lastSeenAt ? dateTime(g.lastSeenAt) : 'it was paired'}. Check that it has power and
           an internet connection. Data shown elsewhere is the last known state.
         </p>
       )}
       {g.updateAvailable && (
         <p className="mt-4 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-sm">
-          A newer Home Link agent is available. Updates are installed on the gateway by its owner; Home Link never pushes software
+          A newer HomeLink agent is available. Updates are installed on the gateway by its owner; HomeLink never pushes software
           remotely.
         </p>
       )}
@@ -367,7 +367,7 @@ function GatewayCard({
             </>
           }
         >
-          Only the Home Link monitoring agent restarts. Your router and internet connection are not restarted, but monitoring pauses for a
+          Only the HomeLink monitoring agent restarts. Your router and internet connection are not restarted, but monitoring pauses for a
           few seconds. This is recorded in the activity log.
           <InlineError error={queue.error} />
         </Dialog>

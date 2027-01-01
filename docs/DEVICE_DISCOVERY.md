@@ -1,6 +1,6 @@
 # Device discovery
 
-Home Link lists devices **only from information the household's own router or
+HomeLink lists devices **only from information the household's own router or
 LAN host already has**. The agent does not scan ports, probe devices, sniff
 traffic, intercept packets or look at browsing activity.
 
@@ -21,7 +21,7 @@ an allowlist (`list hostapd.*`, `call hostapd.<name> get_clients|get_status`).
 
 * Devices are keyed by an HMAC of the MAC address with a server secret
   (`DEVICE_ID_PEPPER`), so the lookup key is not the raw MAC.
-* Home Link **never infers what a device is or who owns it** from a MAC
+* HomeLink **never infers what a device is or who owns it** from a MAC
   address or vendor prefix. `identity` is one of `simulated`, `labelled` (a
   household member named it) or `discovered` (only what the router reported).
   Category is `unknown` until a person sets it.

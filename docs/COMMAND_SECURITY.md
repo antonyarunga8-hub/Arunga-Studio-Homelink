@@ -1,6 +1,6 @@
 # Gateway command security
 
-Home Link can ask a gateway to do a small, fixed set of things. There is **no
+HomeLink can ask a gateway to do a small, fixed set of things. There is **no
 shell, script, file transfer or free-form command channel**, and no way for a
 user to choose hosts or ports to probe.
 
@@ -16,7 +16,7 @@ user to choose hosts or ports to probe.
 | `agent.restart` | commands.run_disruptive | agent.restart | ✓ | 90 s | none; request must include `confirm: true` |
 
 TCP probes go only to the fixed targets `1.1.1.1:443`, `8.8.8.8:443`,
-`9.9.9.9:443`. `agent.restart` restarts the Home Link agent process only — not
+`9.9.9.9:443`. `agent.restart` restarts the HomeLink agent process only — not
 the router, Wi-Fi or internet connection.
 
 ## Lifecycle

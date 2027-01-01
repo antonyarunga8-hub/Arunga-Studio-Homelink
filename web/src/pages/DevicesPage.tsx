@@ -53,7 +53,7 @@ export function DevicesPage() {
       <RefreshProblem query={devices} />
       {unconfirmed && (
         <div role="status" className="mb-4 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
-          Some devices are not confirmed: their gateway has not sent a recent device list, so Home Link cannot say whether they are connected.
+          Some devices are not confirmed: their gateway has not sent a recent device list, so HomeLink cannot say whether they are connected.
         </div>
       )}
       {selected && !active && (
@@ -137,7 +137,7 @@ export function DevicesPage() {
 const IDENTITY_TEXT: Record<DeviceDto['identity'], string> = {
   simulated: 'Simulated development device — not a real device on your network.',
   labelled: 'Named by someone in your household.',
-  discovered: 'Only what the router reported. Home Link does not guess who owns it.',
+  discovered: 'Only what the router reported. HomeLink does not guess who owns it.',
 };
 
 function DeviceDetail({
@@ -249,7 +249,7 @@ function DeviceDetail({
         )}
       </div>
       <p className="mt-4 text-xs text-muted">
-        Home Link does not guess what a device is from its MAC address. Name and categorise it yourself.
+        HomeLink does not guess what a device is from its MAC address. Name and categorise it yourself.
       </p>
 
       {canEdit && (
@@ -343,7 +343,7 @@ function DeviceDetail({
             </>
           }
         >
-          This deletes its name, settings and connection history from Home Link. It does not disconnect or block the device: if it is still on
+          This deletes its name, settings and connection history from HomeLink. It does not disconnect or block the device: if it is still on
           your network it will appear again as a new device.
           {remove.isError && (
             <p role="alert" className="mt-3 text-bad">

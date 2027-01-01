@@ -138,7 +138,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   return (
     <Glass role="alert" className="flex flex-col items-start gap-3 p-6">
       <p className="eyebrow">{offline ? 'Offline' : 'Error'}</p>
-      <p className="text-ink">{offline ? 'You appear to be offline, or Home Link cannot be reached.' : message}</p>
+      <p className="text-ink">{offline ? 'You appear to be offline, or HomeLink cannot be reached.' : message}</p>
       {onRetry && (
         <Button variant="ghost" onClick={onRetry}>
           Try again

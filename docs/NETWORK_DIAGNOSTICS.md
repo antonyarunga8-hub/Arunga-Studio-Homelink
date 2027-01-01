@@ -1,13 +1,13 @@
 # Network diagnostics and monitoring
 
-Home Link separates what it **measures continuously**, what it **tests on
+HomeLink separates what it **measures continuously**, what it **tests on
 demand**, and what it **cannot see**.
 
 ## What each signal means
 
 | Signal | How | Proves | Does not prove |
 |---|---|---|---|
-| Gateway availability | Heartbeats; offline after 5 min without one | The agent host is running and can reach Home Link | That Wi-Fi works |
+| Gateway availability | Heartbeats; offline after 5 min without one | The agent host is running and can reach HomeLink | That Wi-Fi works |
 | Internet reachability | TCP connect to `1.1.1.1:443`, `8.8.8.8:443`, `9.9.9.9:443`, two attempts each, 3 s timeout, every minute | The agent host can open connections to the internet | That every device can |
 | Latency | Median TCP-connect time of successful probes | Connection set-up time from the agent host | Throughput or Wi-Fi quality |
 | Probe loss | Failed probes ÷ total probes | — | Packet loss in the ICMP sense |

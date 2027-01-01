@@ -53,7 +53,7 @@ logged (redaction list in `server/src/infrastructure/logger.ts`).
 ## Transparency to other people at home
 
 Pairing screens on web, Android and iOS tell the person pairing that household
-members will see devices used by other people at home, and to use Home Link
+members will see devices used by other people at home, and to use HomeLink
 only on networks they are responsible for.
 
 ## Verification

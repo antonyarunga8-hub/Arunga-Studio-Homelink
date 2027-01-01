@@ -1,5 +1,5 @@
 /**
- * Grants or removes a PLATFORM role (support | admin | none) for Home Link
+ * Grants or removes a PLATFORM role (support | admin | none) for HomeLink
  * operators. Platform roles are deliberately not grantable through the API:
  * only someone with database access to the environment can run this.
  *

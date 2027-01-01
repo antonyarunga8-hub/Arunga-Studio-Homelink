@@ -1,5 +1,5 @@
 // Package transport sends signed, outbound-only HTTPS requests to the
-// Home Link cloud. The gateway never listens on a network port.
+// HomeLink cloud. The gateway never listens on a network port.
 package transport
 
 import (

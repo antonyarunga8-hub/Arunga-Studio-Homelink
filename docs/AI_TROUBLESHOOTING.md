@@ -13,7 +13,7 @@ client shows "AI assistance: not available".
 
 ## How the rule engine works
 
-Input is only evidence Home Link already holds for that household: gateway
+Input is only evidence HomeLink already holds for that household: gateway
 status and last-seen time, the latest telemetry, open incidents, and the latest
 diagnostic results. Each finding has:
 
@@ -24,7 +24,7 @@ diagnostic results. Each finding has:
   check cables, move closer, run diagnostics). It never suggests or performs a
   disruptive action on their behalf.
 
-The report also lists **limitations**: what Home Link cannot see (for example
+The report also lists **limitations**: what HomeLink cannot see (for example
 Wi-Fi coverage in a room, a single device's connection, ISP-side faults), and
 whether the evidence is sufficient.
 

@@ -11,7 +11,7 @@ flowchart TB
     AND[Android app<br/>Kotlin · Compose]
     IOS[iOS app<br/>Swift · SwiftUI]
   end
-  subgraph Cloud["Home Link API (Node.js · Express 5)"]
+  subgraph Cloud["HomeLink API (Node.js · Express 5)"]
     AUTH[auth]
     HH[households + RBAC]
     GWU[gateways (user API)]
@@ -27,7 +27,7 @@ flowchart TB
   DB[(MongoDB Atlas)]
   FB[[Firebase Auth<br/>(optional provider)]]
   subgraph Home["Household network"]
-    AG[Home Link gateway agent (Go)]
+    AG[HomeLink gateway agent (Go)]
     RT[Router: OpenWrt ubus · dnsmasq · /proc]
     DEV[Phones · TVs · laptops · IoT]
   end

@@ -124,7 +124,7 @@ function RunDiagnostics({ householdId }: { householdId: string }) {
   if (usable.length === 0) {
     return (
       <p className="text-sm text-muted">
-        No gateway can run on-demand diagnostics yet. This needs agent version 0.2.0 or newer; Home Link keeps measuring automatically in
+        No gateway can run on-demand diagnostics yet. This needs agent version 0.2.0 or newer; HomeLink keeps measuring automatically in
         the meantime.
       </p>
     );
@@ -205,7 +205,7 @@ export function DiagnosticsPage() {
       <div className="grid gap-4 xl:grid-cols-[1.1fr_1fr]">
         <Section eyebrow="Guided troubleshooting" title={r.summary}>
           {r.findings.length === 0 ? (
-            <EmptyState title="Nothing to analyse yet">Pair a gateway so Home Link has real measurements to work from.</EmptyState>
+            <EmptyState title="Nothing to analyse yet">Pair a gateway so HomeLink has real measurements to work from.</EmptyState>
           ) : (
             <ol className="grid gap-3">
               {r.findings.map((f) => (

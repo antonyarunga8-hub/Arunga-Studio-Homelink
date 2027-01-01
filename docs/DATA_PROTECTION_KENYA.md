@@ -2,7 +2,7 @@
 
 > **Not legal advice, and not a compliance claim.** This maps the Kenya Data
 > Protection Act, 2019 (DPA) and the Data Protection (General) Regulations, 2021
-> to what Home Link's code does, and lists what ArungaStudio still has to do
+> to what HomeLink's code does, and lists what ArungaStudio still has to do
 > as an organisation. A qualified Kenyan data-protection advisor must review it
 > before launch.
 
@@ -51,7 +51,7 @@
    hours of becoming aware of a breach with real risk of harm, and affected
    people where required. Process in
    [MONITORING_AND_INCIDENT_RESPONSE.md](MONITORING_AND_INCIDENT_RESPONSE.md).
-6. **Children**: households include children. Home Link does not target
+6. **Children**: households include children. HomeLink does not target
    children, and account holders must be adults; age confirmation at sign-up is
    not implemented.
 7. **Processor contracts** with hosting providers (Render, MongoDB Atlas,
