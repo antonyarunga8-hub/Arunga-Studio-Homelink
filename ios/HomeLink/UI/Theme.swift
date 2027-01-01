@@ -12,6 +12,13 @@ enum Brand {
     static let red = Color(red: 0.90, green: 0.28, blue: 0.30)
 }
 
+/// The HomeLink logo; the asset has a version for light and for dark backgrounds.
+struct BrandLogo: View {
+    var body: some View {
+        Image("Logo").accessibilityLabel("HomeLink by ArungaStudio")
+    }
+}
+
 struct BrandBackground: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {

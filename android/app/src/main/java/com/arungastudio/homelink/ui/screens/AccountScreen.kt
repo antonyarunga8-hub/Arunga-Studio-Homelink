@@ -140,7 +140,7 @@ fun AccountScreen(user: UserDto, theme: String, onTheme: (String) -> Unit, onSig
                 Eyebrow("This device")
                 SettingSwitch(
                     "Lock with fingerprint, face or screen lock",
-                    if (biometricAvailable) "Asked when you open Home Link, or come back after a minute. Also hides the app in the recent apps list." else "Set up a screen lock on this phone to use this.",
+                    if (biometricAvailable) "Asked when you open HomeLink, or come back after a minute. Also hides the app in the recent apps list." else "Set up a screen lock on this phone to use this.",
                     // Always possible to turn off, even if the phone's screen lock was removed since.
                     checked = biometric, enabled = biometricAvailable || biometric,
                 ) { on -> biometric = on; vm.prefs.biometricLock = on }
@@ -199,7 +199,7 @@ fun AccountScreen(user: UserDto, theme: String, onTheme: (String) -> Unit, onSig
         item {
             GlassCard {
                 Eyebrow("Your data")
-                Muted("Download a copy of the personal data Home Link holds about you, or delete your account.")
+                Muted("Download a copy of the personal data HomeLink holds about you, or delete your account.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                     OutlinedButton(onClick = { exportLauncher.launch("homelink-export.json") }, enabled = !vm.busy) { Text("Export my data") }
                     TextButton(onClick = { deleting = true }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete account") }
@@ -248,8 +248,8 @@ private fun SettingSwitch(title: String, body: String, checked: Boolean, enabled
 /** A readable label for a session's user agent. */
 fun describeAgent(ua: String?): String {
     if (ua.isNullOrBlank()) return "Unknown device"
-    if (ua.startsWith("HomeLink-Android")) return "Home Link app on Android"
-    if (ua.startsWith("HomeLink-iOS")) return "Home Link app on iPhone"
+    if (ua.startsWith("HomeLink-Android")) return "HomeLink app on Android"
+    if (ua.startsWith("HomeLink-iOS")) return "HomeLink app on iPhone"
     val browser = when {
         "Edg/" in ua -> "Edge"
         "Chrome/" in ua -> "Chrome"

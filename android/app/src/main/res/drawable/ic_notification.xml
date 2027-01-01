@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One-colour HomeLink emblem for notifications. Source: assets/branding. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="54" android:viewportHeight="54">
+    <group android:translateX="-5" android:translateY="-5">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M9 14.5a5.5 5.5 0 0 1 11 0V29L32 18.5L44 29V14.5a5.5 5.5 0 0 1 11 0V49.5a5.5 5.5 0 0 1-11 0V43.5L32 33L20 43.5V49.5a5.5 5.5 0 0 1-11 0Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M27,50a5,5 0 1,0 10,0a5,5 0 1,0 -10,0Z" />
+    </group>
+</vector>

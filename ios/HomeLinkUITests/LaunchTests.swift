@@ -6,7 +6,7 @@ final class LaunchTests: XCTestCase {
     func testSignedOutLaunchShowsSignIn() throws {
         let app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Home Link"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.images["HomeLink by ArungaStudio"].waitForExistence(timeout: 10))
         let signIn = app.buttons["Sign in"]
         XCTAssertTrue(signIn.exists)
         signIn.tap()

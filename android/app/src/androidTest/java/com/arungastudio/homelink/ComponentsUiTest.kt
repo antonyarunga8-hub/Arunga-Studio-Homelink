@@ -35,7 +35,7 @@ class ComponentsUiTest {
     @Test
     fun errorStateOffersRetry() {
         var retried = false
-        rule.setContent { HomeLinkTheme { ErrorState("Can't reach Home Link. Check your connection and try again.") { retried = true } } }
+        rule.setContent { HomeLinkTheme { ErrorState("Can't reach HomeLink. Check your connection and try again.") { retried = true } } }
         rule.onNodeWithText("You're offline").assertIsDisplayed()
         rule.onNodeWithText("Try again").performClick()
         assertTrue(retried)

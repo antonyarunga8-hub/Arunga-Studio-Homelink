@@ -1,5 +1,6 @@
 package com.arungastudio.homelink.ui.theme
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.arungastudio.homelink.R
 
 /** ArungaStudio brand palette. */
 object Brand {
@@ -37,10 +39,11 @@ data class HomeLinkTokens(
     val warn: Color,
     val bad: Color,
     val accent: Color,
+    @DrawableRes val logo: Int,
 )
 
 val LocalTokens = staticCompositionLocalOf {
-    HomeLinkTokens(Brush.verticalGradient(listOf(Brand.CloudWhite, Brand.CloudWhite)), Color.White, Color.Black, Color.Gray, Brand.Teal, Brand.Amber, Brand.Red, Brand.ElectricBlue)
+    HomeLinkTokens(Brush.verticalGradient(listOf(Brand.CloudWhite, Brand.CloudWhite)), Color.White, Color.Black, Color.Gray, Brand.Teal, Brand.Amber, Brand.Red, Brand.ElectricBlue, R.drawable.logo_on_light)
 }
 
 private val DarkColors = darkColorScheme(
@@ -98,6 +101,7 @@ fun HomeLinkTheme(themePref: String = "system", content: @Composable () -> Unit)
             warn = Brand.Amber,
             bad = Color(0xFFFF7B80),
             accent = Brand.ElectricBlue,
+            logo = R.drawable.logo_on_dark,
         )
     } else {
         HomeLinkTokens(
@@ -109,6 +113,7 @@ fun HomeLinkTheme(themePref: String = "system", content: @Composable () -> Unit)
             warn = Color(0xFF9A6200),
             bad = Color(0xFFC62E33),
             accent = Color(0xFF1F63D1),
+            logo = R.drawable.logo_on_light,
         )
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalTokens provides tokens) {

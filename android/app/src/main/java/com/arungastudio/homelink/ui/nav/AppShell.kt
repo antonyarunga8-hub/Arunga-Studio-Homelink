@@ -164,7 +164,7 @@ fun MoreScreen(household: HouseholdDto, onOpen: (String) -> Unit) {
         item { MoreRow("Gateways", "Pair, check and remove gateways", Icons.Filled.Router) { onOpen("gateways") } }
         item { MoreRow("Members & access", "Who can see this household, and their roles", Icons.Filled.Group) { onOpen("members") } }
         item { MoreRow("Account & security", "Profile, password, sessions, your data", Icons.Filled.Person) { onOpen("account") } }
-        item { Muted("Household settings, alert preferences and the activity log are in the Home Link web app.") }
+        item { Muted("Household settings, alert preferences and the activity log are in the HomeLink web app.") }
     }
 }
 

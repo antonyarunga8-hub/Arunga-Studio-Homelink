@@ -24,12 +24,13 @@ targets:
     info:
       path: HomeLink/Resources/Info.plist
       properties:
-        CFBundleDisplayName: Home Link
+        CFBundleDisplayName: HomeLink
         UILaunchScreen:
           UIColorName: AccentColor
+          UIImageName: LaunchEmblem
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        NSFaceIDUsageDescription: Home Link can use Face ID to keep your network information private on this device.
+        NSFaceIDUsageDescription: HomeLink can use Face ID to keep your network information private on this device.
         CFBundleURLTypes:
           - CFBundleURLName: com.arungastudio.homelink
             CFBundleURLSchemes: [homelink]

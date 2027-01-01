@@ -33,7 +33,8 @@ struct RootView: View {
             BrandBackground()
             if !model.unlocked {
                 VStack(spacing: 12) {
-                    Text("Home Link is locked").font(.title3.weight(.semibold))
+                    BrandLogo().padding(.bottom, 12)
+                    Text("HomeLink is locked").font(.title3.weight(.semibold))
                     Text("Unlock with Face ID, Touch ID or your passcode.").foregroundStyle(.secondary)
                     Button("Unlock") { model.unlock() }.buttonStyle(.borderedProminent)
                 }

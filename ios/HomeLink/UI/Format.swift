@@ -76,8 +76,8 @@ enum Format {
 
     static func describeAgent(_ ua: String?) -> String {
         guard let ua, !ua.isEmpty else { return "Unknown device" }
-        if ua.hasPrefix("HomeLink-iOS") { return "Home Link app on iPhone" }
-        if ua.hasPrefix("HomeLink-Android") { return "Home Link app on Android" }
+        if ua.hasPrefix("HomeLink-iOS") { return "HomeLink app on iPhone" }
+        if ua.hasPrefix("HomeLink-Android") { return "HomeLink app on Android" }
         let browser = ua.contains("Edg/") ? "Edge" : ua.contains("Chrome/") ? "Chrome" : ua.contains("Firefox/") ? "Firefox" : ua.contains("Safari/") ? "Safari" : "Browser"
         let os = ua.contains("Windows") ? "Windows" : ua.contains("Android") ? "Android" : (ua.contains("iPhone") || ua.contains("iPad")) ? "iOS" : ua.contains("Mac OS") ? "macOS" : ua.contains("Linux") ? "Linux" : nil
         return os.map { "\(browser) on \($0)" } ?? browser

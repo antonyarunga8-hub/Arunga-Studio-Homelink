@@ -97,7 +97,7 @@ struct OverviewView: View {
                     RefreshProblem(message: refreshError) { Task { await load() } }
                     if o.hasDevelopmentData { DevDataBanner() }
                     if o.gateways.isEmpty {
-                        EmptyCard(title: "No gateway paired yet", message: "Home Link needs a gateway agent running on your router or a computer on your network before it can show anything." + (household.can("gateways.enroll") ? " Pair one under More → Gateways." : " Someone who manages this household can pair one."))
+                        EmptyCard(title: "No gateway paired yet", message: "HomeLink needs a gateway agent running on your router or a computer on your network before it can show anything." + (household.can("gateways.enroll") ? " Pair one under More → Gateways." : " Someone who manages this household can pair one."))
                     } else {
                         health(o)
                         metrics(o)
