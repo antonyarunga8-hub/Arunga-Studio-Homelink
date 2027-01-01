@@ -124,8 +124,8 @@ try {
   await click('Sign in');
   await page.getByRole('heading', { name: 'Network overview' }).waitFor();
   await page.goto(WEB + '/admin');
-  await page.getByRole('heading', { level: 1 }).waitFor();
-  await page.waitForTimeout(3000);
+  await page.getByText('Feature configuration (read-only)').waitFor();
+  await page.waitForTimeout(1500);
   await shot('web-administration');
 } catch (e) {
   await page.screenshot({ path: `${out}/FAILED.jpg`, type: 'jpeg' });
