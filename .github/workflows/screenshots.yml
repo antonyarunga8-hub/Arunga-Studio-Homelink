@@ -4,12 +4,9 @@ name: Screenshots
 # Nothing is mocked. The web job pairs the real gateway agent on the runner's own Linux.
 on:
   workflow_dispatch:
-  push:
-    branches: [feat/homelink-branding-repository-visuals]
-    paths: ['scripts/screenshots/**', '.github/workflows/screenshots.yml', 'ios/HomeLinkUITests/ScreenshotTests.swift']
 
 permissions:
-  contents: write # temporary: hands the pictures over on a branch
+  contents: read
 
 concurrency:
   group: screenshots-${{ github.ref }}
@@ -54,15 +51,6 @@ jobs:
           name: screenshots-${{ github.job }}
           path: shots/*.jpg
           retention-days: 14
-      - &handover
-        name: Hand the pictures over
-        if: ${{ !cancelled() && github.event_name == 'push' }}
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          cd shots && git init -q -b out && git add ./*.jpg
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Screenshots of $GITHUB_SHA"
-          git push -q -f "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/screenshots-output/$GITHUB_JOB"
 
   android:
     name: Android screenshots
@@ -116,7 +104,6 @@ jobs:
           mkdir -p shots
           for f in png/*.png; do convert "$f" -quality 90 "shots/$(basename "$f" .png).jpg"; done
       - *keep
-      - *handover
 
   ios:
     name: iOS screenshots
@@ -181,4 +168,3 @@ jobs:
           PY
           ls -l shots
       - *keep
-      - *handover

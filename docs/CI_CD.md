@@ -1,6 +1,6 @@
 # CI/CD
 
-Two GitHub Actions workflows. The repository is public, so standard GitHub-hosted
+Two GitHub Actions workflows check every change; a third takes screenshots when asked. The repository is public, so standard GitHub-hosted
 runners (including macOS) are free.
 
 ## `.github/workflows/ci.yml` — every push to `main` or `phase-2/**`, and every pull request
@@ -13,6 +13,12 @@ runners (including macOS) are free.
 The run for `d61d3c7` (first slice) passed on GitHub. The `phase-2/platform`
 branch has run CI since 2026-12-29; results are in
 [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
+
+## `.github/workflows/screenshots.yml` — started by hand
+
+Runs the web, Android and iOS apps against `npm run lab` and keeps pictures of their real screens as artifacts for
+14 days. Web and Android are paired with the real agent on the runner. It checks nothing and is not required
+for `main`. Rules for the pictures: [ASSET_POLICY.md](visual-documentation/ASSET_POLICY.md).
 
 ## `.github/workflows/mobile.yml` — every pull request, and `main` when mobile files change
 
