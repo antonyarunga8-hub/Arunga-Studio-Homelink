@@ -193,7 +193,7 @@ async function applyInventory(
       await notify({
         householdId: gateway.householdId,
         type: 'device.new',
-        title: `${discovered} devices found`,
+        title: discovered === 1 ? '1 device found' : `${discovered} devices found`,
         body: `${gateway.name} reported its first device list${t.devices.source === 'simulated' ? ' (simulated development data)' : ''}.`,
         link: `/h/${gateway.householdId}/devices`,
         dedupeKey: `devices:first:${gateway.id}`,

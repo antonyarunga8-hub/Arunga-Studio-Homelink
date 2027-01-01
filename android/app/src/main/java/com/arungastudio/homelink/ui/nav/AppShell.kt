@@ -14,7 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -107,7 +109,7 @@ fun AppShell(
                                 Icon(t.icon, contentDescription = null)
                             }
                         },
-                        label = { Text(t.label) },
+                        label = { Text(t.label, letterSpacing = 0.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = if (t.route == "alerts" && unread > 0) Modifier.background(Color.Transparent) else Modifier,
                     )
                 }

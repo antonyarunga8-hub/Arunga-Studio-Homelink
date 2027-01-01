@@ -2,11 +2,13 @@ package com.arungastudio.homelink.ui.theme
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
@@ -50,6 +52,8 @@ private val DarkColors = darkColorScheme(
     primary = Brand.ElectricBlue,
     onPrimary = Color.White,
     secondary = Brand.LightBlue,
+    secondaryContainer = Color(0xFF1D4A86), // selected tab and filter
+    onSecondaryContainer = Brand.CloudWhite,
     tertiary = Brand.Teal,
     background = Brand.DeepNavy,
     onBackground = Brand.CloudWhite,
@@ -65,6 +69,8 @@ private val LightColors = lightColorScheme(
     primary = Color(0xFF1F63D1),
     onPrimary = Color.White,
     secondary = Brand.NavyBlue,
+    secondaryContainer = Color(0xFFCFE2FC),
+    onSecondaryContainer = Brand.DeepNavy,
     tertiary = Color(0xFF0A7E76),
     background = Brand.CloudWhite,
     onBackground = Brand.DeepNavy,
@@ -116,7 +122,9 @@ fun HomeLinkTheme(themePref: String = "system", content: @Composable () -> Unit)
             logo = R.drawable.logo_on_light,
         )
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalTokens provides tokens) {
-        MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, typography = AppTypography, content = content)
+    val colors = if (dark) DarkColors else LightColors
+    // Text that is not inside a Material surface would otherwise be black, also on the dark background.
+    CompositionLocalProvider(LocalTokens provides tokens, LocalContentColor provides colors.onBackground) {
+        MaterialTheme(colorScheme = colors, typography = AppTypography, content = content)
     }
 }

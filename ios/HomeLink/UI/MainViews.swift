@@ -61,7 +61,8 @@ private struct HouseholdToolbar: ViewModifier {
                     } label: {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(household.name).font(.headline)
-                            Text("Your role: \(HouseholdRole.label(household.role))").font(.caption).foregroundStyle(.secondary)
+                            Text("Your role: \(HouseholdRole.label(household.role))").font(.caption)
+                                .foregroundStyle(Color(uiColor: .secondaryLabel)) // .secondary would dim the button tint until unreadable
                         }
                     }
                     .accessibilityLabel("Household \(household.name). Switch household")
@@ -428,7 +429,7 @@ struct DiagnosticsView: View {
                             }
                             .padding(.top, 6)
                         }
-                        Text("Built-in rules engine (\(r.report.engine)). AI assistance: \(r.ai.available ? "available." : "not available — \(r.ai.reason ?? "no AI provider is configured").")")
+                        Text("Built-in rules engine (\(r.report.engine)). AI assistance: \(r.ai.available ? "available." : "not available — \(r.ai.reason ?? "no AI provider is configured.")")")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if household.can("diagnostics.run") { runCard }
